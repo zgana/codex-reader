@@ -1,0 +1,18 @@
+{"type":"session_meta","payload":{"id":"fixture-session"}}
+{"type":"event_msg","payload":{"type":"task_started","turn_id":"first"}}
+{"type":"response_item","payload":{"type":"message","role":"user","content":[{"type":"input_text","text":"Workspace instructions"},{"type":"input_text","text":"Which notes are ready?"}],"internal_chat_message_metadata_passthrough":{"content_item_kinds":["agents_md.instructions","user.text"]}}}
+{"type":"event_msg","payload":{"type":"user_message","message":"Which notes are ready?"}}
+{"type":"response_item","payload":{"type":"message","role":"assistant","phase":"commentary","content":[{"type":"output_text","text":"I’ll check the index."}]}}
+{"type":"response_item","payload":{"type":"function_call","call_id":"lookup","name":"lookup_notes","arguments":"{\"status\":\"ready\"}"}}
+{"type":"response_item","payload":{"type":"custom_tool_call","call_id":"list","name":"read_index","input":"notes"}}
+{"type":"response_item","payload":{"type":"future_item","example":true}}
+{"type":"response_item","payload":{"type":"custom_tool_call_output","call_id":"list","output":"note-a, note-b"}}
+{"type":"response_item","payload":{"type":"message","role":"user","content":[{"type":"input_text","text":"Just the latest one, please."}]}}
+{"type":"response_item","payload":{"type":"function_call_output","call_id":"lookup","output":[{"type":"input_text","text":"note-b"},{"type":"input_text","text":"Checked today"}]}}
+{"type":"response_item","payload":{"type":"message","role":"assistant","phase":"final","content":[{"type":"output_text","text":"**Note B** is ready."}]}}
+{"type":"event_msg","payload":{"type":"agent_message","message":"**Note B** is ready."}}
+{"type":"event_msg","payload":{"type":"task_complete","turn_id":"first"}}
+{"type":"event_msg","payload":{"type":"task_started","turn_id":"second"}}
+{"type":"response_item","payload":{"type":"message","role":"user","content":[{"type":"input_text","text":"Thanks."}]}}
+{"type":"response_item","payload":{"type":"message","role":"assistant","content":[{"type":"output_text","text":"You’re welcome."}]}}
+{"type":"event_msg","payload":{"type":"task_complete","turn_id":"second"}}

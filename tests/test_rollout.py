@@ -1,0 +1,71 @@
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from unittest import TestCase
+
+from codex_browser.rollout import parse_rollout
+from codex_browser.transcript import Message, ToolActivity, Turn
+
+FIXTURE = Path(__file__).parent / "fixtures" / "saved-rollout.jsonl"
+
+
+class ParseRolloutTests(TestCase):
+    def test_saved_conversation(self) -> None:
+        turns = parse_rollout(FIXTURE)
+
+        self.assertEqual(
+            turns,
+            [
+                Turn(
+                    id="turn-2",
+                    entries=[
+                        Message("entry-3", "user", "Which notes are ready?"),
+                        Message("entry-5", "assistant", "I’ll check the index."),
+                        ToolActivity(
+                            "entry-6",
+                            "lookup_notes",
+                            '{"status":"ready"}',
+                            "note-b\n\nChecked today",
+                        ),
+                        ToolActivity(
+                            "entry-7", "read_index", "notes", "note-a, note-b"
+                        ),
+                        Message("entry-10", "user", "Just the latest one, please."),
+                        Message("entry-12", "assistant", "**Note B** is ready."),
+                    ],
+                ),
+                Turn(
+                    id="turn-15",
+                    entries=[
+                        Message("entry-16", "user", "Thanks."),
+                        Message("entry-17", "assistant", "You’re welcome."),
+                    ],
+                ),
+            ],
+        )
+        self.assertEqual(parse_rollout(FIXTURE), turns)
+
+    def test_finish_partial_result_without_changing_entry_id(self) -> None:
+        call = b'{"type":"response_item","payload":{"type":"function_call","call_id":"1","name":"lookup","arguments":"{}"}}\n'
+        partial = b'{"type":"response_item","payload":{"type":"function_call_output","call_id":"1","output":"'
+        with TemporaryDirectory() as directory:
+            path = Path(directory) / "rollout.jsonl"
+            path.write_bytes(call + partial + b"\xc3")
+            self.assertEqual(
+                parse_rollout(path),
+                [Turn("turn-1", [ToolActivity("entry-1", "lookup", "{}")])],
+            )
+
+            with path.open("ab") as source:
+                source.write(b'\xa9"}}')
+            self.assertEqual(
+                parse_rollout(path),
+                [Turn("turn-1", [ToolActivity("entry-1", "lookup", "{}", "é")])],
+            )
+
+    def test_invalid_complete_line_reports_location(self) -> None:
+        with TemporaryDirectory() as directory:
+            path = Path(directory) / "broken.jsonl"
+            path.write_bytes(b'{"type":"unfamiliar"}\n{"type":\n')
+            with self.assertRaises(ValueError) as error:
+                parse_rollout(path)
+            self.assertIn(f"{path}:2: invalid JSON", str(error.exception))
