@@ -8,10 +8,16 @@ authors = [
 ]
 requires-python = ">=3.14"
 dependencies = [
+    "fastapi>=0.170.1",
     "jinja2>=3.1.6",
     "markdown-it-py>=4.4.0",
     "markupsafe>=3.0.4",
+    "typer>=0.30.3",
+    "uvicorn>=0.58.0",
 ]
+
+[project.scripts]
+codex-reader = "codex_browser.cli:app"
 
 [build-system]
 requires = ["uv_build>=0.12.0,<0.13.0"]
