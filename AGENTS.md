@@ -2,6 +2,8 @@
 
 Start with [ARCHITECTURE.md](ARCHITECTURE.md) for the current design and first-release verification steps. Discuss uncertain architecture choices before building on them.
 
+Follow [tasks/README.md](tasks/README.md) when creating or moving tasks and epics.
+
 ## Python
 
 - Run Python with `uv run` or the repo's `.venv/bin/python`. Avoid the system `python` and `python3`.
