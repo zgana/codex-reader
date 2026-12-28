@@ -1,3 +1,4 @@
+from os import utime
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest import TestCase
@@ -16,16 +17,19 @@ class TranscriptSelectionTests(TestCase):
             sessions = codex_home / "sessions" / "2026" / "12" / "28"
             sessions.mkdir(parents=True)
             current_rollout = sessions / "rollout-2026-12-28-current-thread.jsonl"
-            other_rollout = sessions / "rollout-2026-12-28-other-thread.jsonl"
+            other_rollout = sessions.parent / "27" / "rollout-2026-12-27-other-thread.jsonl"
+            other_rollout.parent.mkdir()
             saved_rollout = codex_home / "saved.jsonl"
-            for path in (current_rollout, other_rollout, saved_rollout):
+            for mtime, path in enumerate((current_rollout, other_rollout, saved_rollout), start=1):
                 path.touch()
+                utime(path, (mtime, mtime))
 
             runner = CliRunner(env={"CODEX_HOME": directory, "CODEX_THREAD_ID": "current-thread"})
             for args, expected in (
                 ([], current_rollout),
                 (["--thread", "other-thread"], other_rollout),
                 (["--file", str(saved_rollout)], saved_rollout),
+                (["--latest"], other_rollout),
             ):
                 with self.subTest(args=args):
                     with (

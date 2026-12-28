@@ -1,7 +1,10 @@
-"""Find the local rollout for a Codex thread."""
+"""Find a local rollout by thread ID or modification time."""
 
 import os
 from pathlib import Path
+from stat import S_ISREG
+
+_ROLLOUT_PATTERN = "rollout-*.jsonl"
 
 
 def find_rollout(thread_id: str) -> Path:
@@ -9,12 +12,11 @@ def find_rollout(thread_id: str) -> Path:
 
     A thread with zero or multiple matching files needs an explicit file selection.
     """
-    codex_home = os.environ.get("CODEX_HOME")
-    sessions = (Path(codex_home) if codex_home else Path.home() / ".codex") / "sessions"
+    sessions = _sessions_directory()
     suffix = f"-{thread_id}.jsonl"
     matches = sorted(
         path
-        for path in sessions.rglob("rollout-*.jsonl")
+        for path in sessions.rglob(_ROLLOUT_PATTERN)
         if path.name.endswith(suffix) and path.is_file()
     )
     if not matches:
@@ -25,3 +27,28 @@ def find_rollout(thread_id: str) -> Path:
             f"Multiple rollouts match thread {thread_id!r}. Choose one with --file.\n{paths}"
         )
     return matches[0]
+
+
+def find_latest_rollout() -> Path:
+    """Find the rollout edited most recently, using its path to break ties."""
+    sessions = _sessions_directory()
+    latest: tuple[int, Path] | None = None
+    for path in sessions.rglob(_ROLLOUT_PATTERN):
+        try:
+            info = path.stat()
+        except FileNotFoundError:
+            continue
+        if S_ISREG(info.st_mode):
+            candidate = (info.st_mtime_ns, path)
+            if latest is None or candidate > latest:
+                latest = candidate
+
+    if latest is None:
+        raise ValueError(f"No rollout files found under {sessions}.")
+    return latest[1]
+
+
+def _sessions_directory() -> Path:
+    """Locate the sessions directory for the configured Codex home."""
+    codex_home = os.environ.get("CODEX_HOME")
+    return (Path(codex_home) if codex_home else Path.home() / ".codex") / "sessions"

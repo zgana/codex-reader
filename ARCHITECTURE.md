@@ -11,7 +11,7 @@
 
 ## Transcript discovery and processing
 
-Resolve the source at launch. An explicit `--thread` or `--file` selects the source. With neither supplied, use `CODEX_THREAD_ID`. For a thread ID, search `${CODEX_HOME:-$HOME/.codex}/sessions` for `rollout-*-<thread-id>.jsonl` and require exactly one match. Report missing selectors, missing files, and ambiguous matches clearly.
+Resolve the source at launch. Use one of `--thread`, `--file`, or `--latest` to select it explicitly. With no selector, use `CODEX_THREAD_ID`. For a thread ID, search `${CODEX_HOME:-$HOME/.codex}/sessions` for `rollout-*-<thread-id>.jsonl` and require exactly one match. `--latest` chooses the rollout with the newest modification time in the same directory tree. Report missing selectors, missing files, and ambiguous matches clearly.
 
 Read the selected rollout as append-only JSONL. Track the read position and retain an incomplete trailing line until it is finished. An unfamiliar record should leave the current view readable and allow subsequent records to arrive. Translate recognized records into a reading model of turns, messages, and tool activity. The parser owns knowledge of the rollout format. Rendering uses the reading model and stable entry IDs.
 
@@ -36,6 +36,7 @@ uv tool install .
 # From a regular shell
 codex-reader --thread THREAD_ID
 codex-reader --file /path/to/rollout.jsonl
+codex-reader --latest
 ```
 
 Bind the server to loopback and print the reader URL when it is ready. Open the browser once by default and support `--no-open` for manual use and testing. The composer invocation should return control after the server is ready. Support a foreground workflow for ordinary shells and provide a documented way to stop the reader. These workflows share transcript discovery, serving, and rendering.
