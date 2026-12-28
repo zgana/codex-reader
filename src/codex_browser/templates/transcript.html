@@ -1,0 +1,83 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Codex transcript</title>
+  <style>
+    :root {
+      color-scheme: light dark;
+      font: 100% / 1.55 system-ui, sans-serif;
+    }
+    body {
+      margin: 0;
+      color: CanvasText;
+      background: Canvas;
+    }
+    main {
+      max-inline-size: 48rem;
+      margin-inline: auto;
+      padding: 1.5rem clamp(1rem, 4vw, 2rem) 3rem;
+    }
+    h1 { font-size: 1.5rem; }
+    .turn {
+      border-block-start: 1px solid color-mix(in srgb, CanvasText 20%, Canvas);
+      padding-block: 1.25rem;
+    }
+    article, details { margin-block-end: 1rem; }
+    .user, details {
+      background: color-mix(in srgb, CanvasText 6%, Canvas);
+      border-radius: 0.5rem;
+      padding: 0.75rem 1rem;
+    }
+    .role {
+      font-size: 0.875rem;
+      font-weight: 650;
+      margin: 0 0 0.5rem;
+    }
+    .message { overflow-wrap: anywhere; }
+    .message > :first-child { margin-block-start: 0; }
+    .message > :last-child { margin-block-end: 0; }
+    .message img { max-inline-size: 100%; }
+    summary {
+      cursor: pointer;
+      overflow-wrap: anywhere;
+    }
+    pre {
+      overflow: auto;
+      padding: 0.75rem;
+      background: color-mix(in srgb, CanvasText 8%, Canvas);
+      border-radius: 0.25rem;
+    }
+  </style>
+</head>
+<body>
+  <main>
+    <h1>Codex transcript</h1>
+    {% for turn in turns %}
+    <div class="turn" id="{{ turn.id }}">
+      {% for entry in turn.entries %}
+      {% if entry is message %}
+      <article class="{{ entry.role }}" id="{{ entry.id }}">
+        <h2 class="role">{{ "User" if entry.role == "user" else "Assistant" }}</h2>
+        <div class="message">{{ entry.text | markdown }}</div>
+      </article>
+      {% else %}
+      <details id="{{ entry.id }}">
+        <summary>{{ entry.name }}</summary>
+        <h2 class="role">Arguments</h2>
+        <pre><code>{{ entry.arguments }}</code></pre>
+        {% if entry.output is not none %}
+        <h2 class="role">Output</h2>
+        <pre><code>{{ entry.output }}</code></pre>
+        {% endif %}
+      </details>
+      {% endif %}
+      {% endfor %}
+    </div>
+    {% else %}
+    <p>No transcript entries.</p>
+    {% endfor %}
+  </main>
+</body>
+</html>
