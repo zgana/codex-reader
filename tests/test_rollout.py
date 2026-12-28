@@ -26,9 +26,7 @@ class ParseRolloutTests(TestCase):
                             '{"status":"ready"}',
                             "note-b\n\nChecked today",
                         ),
-                        ToolActivity(
-                            "entry-7", "read_index", "notes", "note-a, note-b"
-                        ),
+                        ToolActivity("entry-7", "read_index", "notes", "note-a, note-b"),
                         Message("entry-10", "user", "Just the latest one, please."),
                         Message("entry-12", "assistant", "**Note B** is ready."),
                     ],

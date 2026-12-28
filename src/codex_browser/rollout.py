@@ -28,9 +28,7 @@ def parse_rollout(path: str | Path) -> list[Turn]:
             except (json.JSONDecodeError, UnicodeDecodeError) as error:
                 if not line.endswith(b"\n"):
                     break
-                raise ValueError(
-                    f"{path}:{line_number}: invalid JSON: {error}"
-                ) from error
+                raise ValueError(f"{path}:{line_number}: invalid JSON: {error}") from error
 
             if not isinstance(record, dict):
                 continue
@@ -66,9 +64,7 @@ def parse_rollout(path: str | Path) -> list[Turn]:
                 name = payload.get("name")
                 if not isinstance(name, str):
                     continue
-                arguments = payload.get(
-                    "arguments" if item_type == "function_call" else "input"
-                )
+                arguments = payload.get("arguments" if item_type == "function_call" else "input")
                 entry = ToolActivity(
                     id=entry_id,
                     name=name,
@@ -79,16 +75,10 @@ def parse_rollout(path: str | Path) -> list[Turn]:
                     pending_calls[call_id] = entry
             elif item_type in ("function_call_output", "custom_tool_call_output"):
                 call_id = payload.get("call_id")
-                call = (
-                    pending_calls.pop(call_id, None)
-                    if isinstance(call_id, str)
-                    else None
-                )
+                call = pending_calls.pop(call_id, None) if isinstance(call_id, str) else None
                 if call is not None:
                     output = payload.get("output")
-                    call.output = (
-                        output if isinstance(output, str) else _text_blocks(output)
-                    )
+                    call.output = output if isinstance(output, str) else _text_blocks(output)
                 continue
             else:
                 continue
@@ -108,15 +98,9 @@ def _message_text(payload: dict[str, Any]) -> str:
     metadata = payload.get("internal_chat_message_metadata_passthrough")
     if payload.get("role") == "user" and isinstance(metadata, dict):
         kinds = metadata.get("content_item_kinds")
-        if (
-            isinstance(content, list)
-            and isinstance(kinds, list)
-            and len(content) == len(kinds)
-        ):
+        if isinstance(content, list) and isinstance(kinds, list) and len(content) == len(kinds):
             content = [
-                part
-                for part, kind in zip(content, kinds, strict=True)
-                if kind == "user.text"
+                part for part, kind in zip(content, kinds, strict=True) if kind == "user.text"
             ]
     return _text_blocks(content)
 
