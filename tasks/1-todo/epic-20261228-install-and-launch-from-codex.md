@@ -1,6 +1,6 @@
 # Install and launch from Codex
 
-Install Codex Reader from a clean checkout with `uv tool install .` and launch it from the Codex composer or a regular shell. Composer launches share one on-demand server that can serve several conversations at once. Print the loopback URL when ready, open the browser by default, and return control to the composer. Support foreground use, `--no-open`, and a command to stop the shared server.
+Install Codex Reader directly from the public GitHub repo with `uv tool` and launch it from the Codex composer or a regular shell. Make the GitHub README enough for a user or Codex agent to install, update, launch, and stop the reader. Composer launches share one on-demand server that can serve several conversations at once. Print the loopback URL when ready, open the browser by default, and return control to the composer. Support foreground use, `--no-open`, and a command to stop the shared server.
 
 ## Tasks
 

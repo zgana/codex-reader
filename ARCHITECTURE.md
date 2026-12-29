@@ -4,7 +4,7 @@
 
 ## Stack
 
-- **Python** handles the CLI, transcript discovery, incremental reading, and parsing. Distribute the CLI, templates, and browser assets together so a checkout is installable with `uv tool install .`.
+- **Python** handles the CLI, transcript discovery, incremental reading, and parsing. Package the CLI, templates, and browser assets together so uv can install the reader from GitHub or a local checkout.
 - **FastAPI and Uvicorn** serve the reader on loopback. Use synchronous handlers for the initial polling flow and blocking file reads. FastAPI also supports typed JSON endpoints and server-sent events if another client or a streaming use case calls for them.
 - **Jinja and a Markdown renderer** produce the initial HTML page and subsequent message fragments. Treat transcript text as untrusted data. Escape plain text and disable raw HTML in Markdown.
 - **Plain JavaScript and CSS** handle polling, incremental page updates, and reading interactions. Ship the browser assets directly in the Python package.
@@ -28,7 +28,7 @@ Use the live reader before settling the design of search, the theme picker, mess
 ## Installation and launch
 
 ```sh
-uv tool install .
+uv tool install git+https://github.com/zgana/codex-reader.git
 
 # From the Codex composer, with the uv tool bin directory on PATH
 !codex-reader
@@ -47,7 +47,7 @@ The first background launch starts a detached server for the local user. Later l
 
 ## First-release verification
 
-- Install from a clean checkout with `uv tool install .` and render a fixture using only the installed tool's environment.
+- Install from the public GitHub URL in the README without a local checkout and render a fixture using only the installed tool's environment. Verify that the documented update command also uses the Git source.
 - Use two rollout fixtures and confirm that writes to the other rollout leave the selected reader on its original thread. Verify clear errors for a missing ID, a missing file, and duplicate matches.
 - Write an incomplete line and then complete it. Include an unfamiliar record and confirm that later messages still appear.
 - In a real browser, verify that the reader follows at the bottom and preserves its position when scrolled up. Exercise any controls that ship while an update arrives.
