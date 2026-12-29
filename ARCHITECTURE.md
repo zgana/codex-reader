@@ -23,7 +23,7 @@ Serve the conversation on first load. Then poll roughly once a second for change
 
 Follow new messages when the reader is already at the bottom. When the reader scrolls up, preserve their place and offer a way to jump to the latest message. Keep user prompts and assistant replies easy to scan in long conversations and narrow windows. Make tool activity available in expandable sections.
 
-Use the live reader before settling the design of search, the theme picker, message copy, and Vim-style navigation. In particular, try `j` and `k` at both message and turn granularity and decide what the copy button should include. Keep shortcuts out of the way while the reader is typing or using a picker.
+Use the live reader before settling the design of search, the theme picker, message copy, and Vim-style navigation. Try `j` and `k` for messages, `n` and `p` for turns, and `u` and `d` for scrolling. Decide what the copy button should include. Keep shortcuts out of the way while the reader is typing or using a picker.
 
 ## Installation and launch
 
