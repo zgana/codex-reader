@@ -1,4 +1,12 @@
 <!doctype html>
+{% macro tool_run(entries, trailing) %}
+<details class="tool-run"{% if trailing or entries | length < 3 %} open{% endif %}>
+  <summary{% if entries | length < 3 %} hidden{% endif %}>{{ entries | length }} tool calls</summary>
+  {% for entry in entries %}
+  {% include "entry.html" %}
+  {% endfor %}
+</details>
+{% endmacro %}
 <html lang="en">
 <head>
   <meta charset="utf-8">
@@ -39,6 +47,11 @@
     .message > :first-child { margin-block-start: 0; }
     .message > :last-child { margin-block-end: 0; }
     .message img { max-inline-size: 100%; }
+    .tool-run:has(> summary[hidden]) { display: contents; }
+    .tool-run > summary[hidden] { display: none; }
+    .tool-run > .tool-call { margin: 0.5rem 0 0; }
+    .tool-run:has(> summary[hidden]) > .tool-call { margin: 0 0 1rem; }
+    .tool-preview { font-weight: normal; }
     summary {
       cursor: pointer;
       overflow-wrap: anywhere;
@@ -74,9 +87,16 @@
     <h1>Codex transcript</h1>
     <div id="transcript"{% if updates_url %} data-updates-url="{{ updates_url }}" data-cursor="{{ cursor }}"{% endif %}>
       {% for turn in turns %}
+      {% set last_turn = loop.last %}
       <div class="turn" id="{{ turn.id }}">
-        {% for entry in turn.entries %}
-        {% include "entry.html" %}
+        {% for run in turn.entries | entry_runs %}
+        {% if run[0] is message %}
+          {% for entry in run %}
+          {% include "entry.html" %}
+          {% endfor %}
+        {% else %}
+          {{ tool_run(run, last_turn and loop.last) }}
+        {% endif %}
         {% endfor %}
       </div>
       {% else %}
@@ -85,6 +105,7 @@
     </div>
   </main>
   {% if updates_url %}
+  <template id="tool-run-template">{{ tool_run([], true) }}</template>
   <div class="reader-controls">
     <p id="update-status" role="status" hidden>Live updates unavailable. Retrying…</p>
     <button id="jump-to-latest" type="button" hidden>Jump to latest</button>

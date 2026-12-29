@@ -4,8 +4,9 @@
   <div class="message">{{ entry.text | markdown }}</div>
 </article>
 {% else %}
-<details id="{{ entry.id }}">
-  <summary>{{ entry.name }}</summary>
+<details class="tool-call" id="{{ entry.id }}">
+  {% set preview = entry.arguments | tool_preview %}
+  <summary>{{ entry.name }}{% if preview %}<span class="tool-preview"> · {{ preview }}</span>{% endif %}</summary>
   <h2 class="role">Arguments</h2>
   <pre><code>{{ entry.arguments }}</code></pre>
   {% if entry.output is not none %}

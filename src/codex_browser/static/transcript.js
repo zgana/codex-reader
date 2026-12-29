@@ -4,6 +4,7 @@
   const updateStatus = document.getElementById("update-status");
   const url = new URL(transcript.dataset.updatesUrl, window.location.href);
   const fragment = document.createElement("template");
+  const toolRunTemplate = document.getElementById("tool-run-template");
   let cursor = transcript.dataset.cursor;
 
   function isAtBottom() {
@@ -38,7 +39,20 @@
       turn.id = turn_id;
       transcript.append(turn);
     }
-    turn.append(fragment.content);
+    if (fragment.content.firstElementChild.classList.contains("tool-call")) {
+      let run = turn.lastElementChild;
+      if (!run?.classList.contains("tool-run")) {
+        run = toolRunTemplate.content.firstElementChild.cloneNode(true);
+        turn.append(run);
+      }
+      run.append(fragment.content);
+      const count = run.childElementCount - 1;
+      const summary = run.firstElementChild;
+      summary.textContent = `${count} tool calls`;
+      summary.hidden = count < 3;
+    } else {
+      turn.append(fragment.content);
+    }
     document.getElementById("empty-transcript")?.remove();
   }
 
