@@ -1,7 +1,7 @@
-"""Read the conversation and tool activity out of a saved Codex rollout."""
+"""Read conversations and tool activity from saved or growing Codex rollouts."""
 
 import json
-from collections.abc import Iterator
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
@@ -11,71 +11,137 @@ from .transcript import Message, ToolActivity, Turn
 def parse_rollout(path: str | Path) -> list[Turn]:
     """Read a saved rollout in conversation order.
 
-    Use record line numbers for IDs so appending a result can fill in a tool
-    call without changing its identity. Skip unfamiliar records and an
-    unfinished final line. Report invalid JSON on a complete line.
+    Accept a valid final record even if the saved file ends without a newline.
+    Report invalid JSON on lines that end with a newline.
     """
-    turns: list[Turn] = []
-    turn: Turn | None = None
-    marked_turn = False
-    pending_calls: dict[str, ToolActivity] = {}
+    path = Path(path)
+    parser = _RolloutParser(path)
+    with path.open("rb") as source:
+        for line in source:
+            parser.read_line(line)
+    return parser.turns
 
-    for line_number, record in _iter_rollout_records(path):
+
+@dataclass(frozen=True)
+class EntryChange:
+    """Identify an entry that was inserted or gained a tool result."""
+
+    turn_id: str
+    entry: Message | ToolActivity
+
+
+class RolloutReader:
+    """Keep a transcript current as records are appended to a single rollout.
+
+    Hold the last partial line as bytes so a write split inside a UTF-8 character
+    can finish on a later read. Open the file only while reading it.
+    """
+
+    def __init__(self, path: str | Path) -> None:
+        self.changes: list[EntryChange] = []
+        self._path = Path(path)
+        self._parser = _RolloutParser(self._path)
+        self._offset = 0
+        self._partial_line = b""
+
+    @property
+    def turns(self) -> list[Turn]:
+        """Expose the current transcript, which the reader updates in place."""
+        return self._parser.turns
+
+    def read_appended(self) -> None:
+        """Apply newly finished records, reading from the last byte seen."""
+        with self._path.open("rb") as source:
+            source.seek(self._offset)
+            for appended in source:
+                line = self._partial_line + appended
+                if line.endswith(b"\n"):
+                    change = self._parser.read_line(line)
+                    if change is not None:
+                        self.changes.append(change)
+                    self._partial_line = b""
+                else:
+                    self._partial_line = line
+                self._offset += len(appended)
+
+
+class _RolloutParser:
+    """Build turns and keep pending tool calls available for later results.
+
+    Derive IDs from physical line numbers so a later result can fill in a tool
+    call without changing its identity.
+    """
+
+    def __init__(self, path: Path) -> None:
+        self.turns: list[Turn] = []
+        self._path = path
+        self._line_number = 0
+        self._turn: Turn | None = None
+        self._marked_turn = False
+        self._pending_calls: dict[str, tuple[str, ToolActivity]] = {}
+
+    def read_line(self, line: bytes) -> EntryChange | None:
+        """Process a line and report any change to the displayed transcript."""
+        line_number = self._line_number + 1
+        record = _decode_record(self._path, line_number, line)
+        change = self._apply_record(line_number, record) if record is not None else None
+        self._line_number = line_number
+        return change
+
+    def _apply_record(self, line_number: int, record: dict[str, Any]) -> EntryChange | None:
         payload = record.get("payload")
         if not isinstance(payload, dict):
-            continue
+            return None
 
         record_type = record.get("type")
         item_type = payload.get("type")
         if record_type == "event_msg":
             if item_type == "task_started":
-                turn = Turn(id=f"turn-{line_number}")
-                marked_turn = True
+                self._turn = Turn(id=f"turn-{line_number}")
+                self._marked_turn = True
             elif item_type in ("task_complete", "turn_aborted"):
-                turn = None
-                marked_turn = False
-            continue
+                self._turn = None
+                self._marked_turn = False
+            return None
         if record_type != "response_item":
-            continue
+            return None
 
         call_id = payload.get("call_id")
         if item_type in ("function_call_output", "custom_tool_call_output"):
-            call = pending_calls.pop(call_id, None) if isinstance(call_id, str) else None
-            if call is not None:
-                output = payload.get("output")
-                call.output = output if isinstance(output, str) else _text_blocks(output)
-            continue
+            pending = self._pending_calls.pop(call_id, None) if isinstance(call_id, str) else None
+            if pending is None:
+                return None
+            turn_id, call = pending
+            output = payload.get("output")
+            call.output = output if isinstance(output, str) else _text_blocks(output)
+            return EntryChange(turn_id, call)
 
         entry = _parse_entry(payload, entry_id=f"entry-{line_number}")
         if entry is None:
-            continue
+            return None
+        if isinstance(entry, Message) and entry.role == "user" and not self._marked_turn:
+            self._turn = None
+        if self._turn is None:
+            self._turn = Turn(id=f"turn-{line_number}")
+        if not self._turn.entries:
+            self.turns.append(self._turn)
+        self._turn.entries.append(entry)
         if isinstance(entry, ToolActivity) and isinstance(call_id, str):
-            pending_calls[call_id] = entry
-        if isinstance(entry, Message) and entry.role == "user" and not marked_turn:
-            turn = None
-        if turn is None:
-            turn = Turn(id=f"turn-{line_number}")
-        if not turn.entries:
-            turns.append(turn)
-        turn.entries.append(entry)
-
-    return turns
+            self._pending_calls[call_id] = (self._turn.id, entry)
+        return EntryChange(self._turn.id, entry)
 
 
-def _iter_rollout_records(path: str | Path) -> Iterator[tuple[int, dict[str, Any]]]:
-    """Yield decoded records with their source line numbers."""
-    with Path(path).open("rb") as source:
-        for line_number, line in enumerate(source, start=1):
-            if not line.strip():
-                continue
-            try:
-                record = json.loads(line.decode("utf-8"))
-            except (json.JSONDecodeError, UnicodeDecodeError) as error:
-                if not line.endswith(b"\n"):
-                    break
-                raise ValueError(f"{path}:{line_number}: invalid JSON: {error}") from error
-            if isinstance(record, dict):
-                yield line_number, record
+def _decode_record(path: Path, line_number: int, line: bytes) -> dict[str, Any] | None:
+    """Decode a JSON record and locate errors in finished lines."""
+    if not line.strip():
+        return None
+    try:
+        record = json.loads(line.decode("utf-8"))
+    except (json.JSONDecodeError, UnicodeDecodeError) as error:
+        if not line.endswith(b"\n"):
+            return None
+        raise ValueError(f"{path}:{line_number}: invalid JSON: {error}") from error
+    return record if isinstance(record, dict) else None
 
 
 def _parse_entry(payload: dict[str, Any], entry_id: str) -> Message | ToolActivity | None:

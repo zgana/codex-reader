@@ -49,35 +49,46 @@
       background: color-mix(in srgb, CanvasText 8%, Canvas);
       border-radius: 0.25rem;
     }
+    .reader-controls {
+      position: fixed;
+      inset-block-end: 1rem;
+      inset-inline-end: 1rem;
+      text-align: end;
+    }
+    .reader-controls button, #update-status {
+      color: CanvasText;
+      background: Canvas;
+      border: 1px solid color-mix(in srgb, CanvasText 30%, Canvas);
+      border-radius: 0.5rem;
+      padding: 0.5rem 0.75rem;
+      font: inherit;
+    }
+    .reader-controls button { cursor: pointer; }
   </style>
+  {% if updates_url %}
+  <script src="/static/transcript.js" defer></script>
+  {% endif %}
 </head>
 <body>
   <main>
     <h1>Codex transcript</h1>
-    {% for turn in turns %}
-    <div class="turn" id="{{ turn.id }}">
-      {% for entry in turn.entries %}
-      {% if entry is message %}
-      <article class="{{ entry.role }}" id="{{ entry.id }}">
-        <h2 class="role">{{ "User" if entry.role == "user" else "Assistant" }}</h2>
-        <div class="message">{{ entry.text | markdown }}</div>
-      </article>
+    <div id="transcript"{% if updates_url %} data-updates-url="{{ updates_url }}" data-cursor="{{ cursor }}"{% endif %}>
+      {% for turn in turns %}
+      <div class="turn" id="{{ turn.id }}">
+        {% for entry in turn.entries %}
+        {% include "entry.html" %}
+        {% endfor %}
+      </div>
       {% else %}
-      <details id="{{ entry.id }}">
-        <summary>{{ entry.name }}</summary>
-        <h2 class="role">Arguments</h2>
-        <pre><code>{{ entry.arguments }}</code></pre>
-        {% if entry.output is not none %}
-        <h2 class="role">Output</h2>
-        <pre><code>{{ entry.output }}</code></pre>
-        {% endif %}
-      </details>
-      {% endif %}
+      <p id="empty-transcript">No transcript entries.</p>
       {% endfor %}
     </div>
-    {% else %}
-    <p>No transcript entries.</p>
-    {% endfor %}
   </main>
+  {% if updates_url %}
+  <div class="reader-controls">
+    <p id="update-status" role="status" hidden>Live updates unavailable. Retrying…</p>
+    <button id="jump-to-latest" type="button" hidden>Jump to latest</button>
+  </div>
+  {% endif %}
 </body>
 </html>

@@ -1,0 +1,18 @@
+{% if entry is message %}
+<article class="{{ entry.role }}" id="{{ entry.id }}">
+  <h2 class="role">{{ "User" if entry.role == "user" else "Assistant" }}</h2>
+  <div class="message">{{ entry.text | markdown }}</div>
+</article>
+{% else %}
+<details id="{{ entry.id }}">
+  <summary>{{ entry.name }}</summary>
+  <h2 class="role">Arguments</h2>
+  <pre><code>{{ entry.arguments }}</code></pre>
+  {% if entry.output is not none %}
+  <div class="tool-output">
+    <h2 class="role">Output</h2>
+    <pre><code>{{ entry.output }}</code></pre>
+  </div>
+  {% endif %}
+</details>
+{% endif %}

@@ -47,4 +47,4 @@ def read_transcript(
     except (OSError, ValueError) as error:
         raise typer.BadParameter(str(error), param_hint=selector) from error
 
-    uvicorn.run(reader_app, host="127.0.0.1", port=0)
+    uvicorn.run(reader_app, host="127.0.0.1", port=0, access_log=False)

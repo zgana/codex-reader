@@ -6,7 +6,7 @@ from jinja2 import Environment, PackageLoader, select_autoescape
 from markdown_it import MarkdownIt
 from markupsafe import Markup
 
-from .transcript import Message, Turn
+from .transcript import Message, ToolActivity, Turn
 
 _markdown = MarkdownIt("commonmark", {"html": False})
 
@@ -26,6 +26,15 @@ _environment.filters["markdown"] = _render_markdown
 _environment.tests["message"] = lambda entry: isinstance(entry, Message)
 
 
-def render_transcript(turns: Sequence[Turn]) -> str:
+def render_transcript(
+    turns: Sequence[Turn], *, updates_url: str | None = None, cursor: int = 0
+) -> str:
     """Render a read-only HTML page with one element per transcript entry."""
-    return _environment.get_template("transcript.html").render(turns=turns)
+    return _environment.get_template("transcript.html").render(
+        turns=turns, updates_url=updates_url, cursor=cursor
+    )
+
+
+def render_entry(entry: Message | ToolActivity) -> str:
+    """Render one entry using the same markup as the initial transcript."""
+    return _environment.get_template("entry.html").render(entry=entry)

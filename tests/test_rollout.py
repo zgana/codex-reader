@@ -2,7 +2,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest import TestCase
 
-from codex_browser.rollout import parse_rollout
+from codex_browser.rollout import RolloutReader, parse_rollout
 from codex_browser.transcript import Message, ToolActivity, Turn
 
 FIXTURE = Path(__file__).parent / "fixtures" / "saved-rollout.jsonl"
@@ -67,3 +67,83 @@ class ParseRolloutTests(TestCase):
             with self.assertRaises(ValueError) as error:
                 parse_rollout(path)
             self.assertIn(f"{path}:2: invalid JSON", str(error.exception))
+
+
+class RolloutReaderTests(TestCase):
+    def test_applies_partial_message_once_when_the_newline_arrives(self) -> None:
+        lines = FIXTURE.read_bytes().splitlines(keepends=True)
+        message = lines[4]
+        split = message.index("’".encode()) + 1
+
+        with TemporaryDirectory() as directory:
+            path = Path(directory) / "growing.jsonl"
+            path.write_bytes(b"".join(lines[:4]))
+            reader = RolloutReader(path)
+            reader.read_appended()
+            first_message = Message("entry-3", "user", "Which notes are ready?")
+            self.assertEqual(reader.turns, [Turn("turn-2", [first_message])])
+
+            with path.open("ab") as source:
+                source.write(message[:split])
+            reader.read_appended()
+            self.assertEqual(reader.turns, [Turn("turn-2", [first_message])])
+
+            with path.open("ab") as source:
+                source.write(message[split:-1])
+            reader.read_appended()
+            self.assertEqual(reader.turns, [Turn("turn-2", [first_message])])
+
+            with path.open("ab") as source:
+                source.write(b"\n" + lines[7] + b"\n" + lines[11])
+            reader.read_appended()
+            reader.read_appended()
+            self.assertEqual(
+                reader.turns,
+                [
+                    Turn(
+                        "turn-2",
+                        [
+                            first_message,
+                            Message("entry-5", "assistant", "I’ll check the index."),
+                            Message("entry-8", "assistant", "**Note B** is ready."),
+                        ],
+                    )
+                ],
+            )
+
+    def test_updates_the_original_tool_call_with_a_later_result(self) -> None:
+        lines = FIXTURE.read_bytes().splitlines(keepends=True)
+        with TemporaryDirectory() as directory:
+            path = Path(directory) / "growing.jsonl"
+            path.write_bytes(b"".join(lines[:8]))
+            reader = RolloutReader(path)
+            reader.read_appended()
+            call = reader.turns[0].entries[2]
+            self.assertEqual(call, ToolActivity("entry-6", "lookup_notes", '{"status":"ready"}'))
+
+            with path.open("ab") as source:
+                source.write(b"".join(lines[8:]))
+            reader.read_appended()
+            self.assertIs(reader.turns[0].entries[2], call)
+            self.assertEqual(
+                call,
+                ToolActivity(
+                    "entry-6", "lookup_notes", '{"status":"ready"}', "note-b\n\nChecked today"
+                ),
+            )
+            self.assertEqual(reader.turns, parse_rollout(FIXTURE))
+
+    def test_retrying_a_malformed_line_does_not_repeat_earlier_records(self) -> None:
+        lines = FIXTURE.read_bytes().splitlines(keepends=True)
+        with TemporaryDirectory() as directory:
+            path = Path(directory) / "broken.jsonl"
+            path.write_bytes(lines[4] + b'{"type":\n')
+            reader = RolloutReader(path)
+
+            for _ in range(2):
+                with self.assertRaisesRegex(ValueError, r":2: invalid JSON"):
+                    reader.read_appended()
+                self.assertEqual(
+                    reader.turns,
+                    [Turn("turn-1", [Message("entry-1", "assistant", "I’ll check the index.")])],
+                )

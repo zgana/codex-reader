@@ -19,7 +19,7 @@ class RenderTranscriptTests(TestCase):
             ids.extend(entry.id for entry in turn.entries)
         positions = [page.index(f'id="{identifier}"') for identifier in ids]
         self.assertEqual(positions, sorted(positions))
-        self.assertIn('<details id="entry-6">\n        <summary>lookup_notes</summary>', page)
+        self.assertRegex(page, r'<details id="entry-6">\s*<summary>lookup_notes</summary>')
         self.assertIn("<pre><code>note-b\n\nChecked today</code></pre>", page)
         self.assertIn("<strong>Note B</strong> is ready.", page)
 
