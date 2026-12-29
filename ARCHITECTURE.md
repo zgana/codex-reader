@@ -15,7 +15,7 @@ Resolve the source at launch. Use one of `--thread`, `--file`, or `--latest` to 
 
 Read the selected rollout as append-only JSONL. Track the read position and retain an incomplete trailing line until it is finished. An unfamiliar record should leave the current view readable and allow subsequent records to arrive. Translate recognized records into a reading model of turns, messages, and tool activity. The parser owns knowledge of the rollout format. Rendering uses the reading model and stable entry IDs.
 
-Each open transcript owns its read position and parsed state. The page and its update endpoint identify the transcript explicitly, and a tab follows that transcript for its lifetime. The first release can open one transcript per invocation. The same design leaves room for a session picker, a shared server with several open transcripts, and tabs following different threads independently.
+Each open transcript owns its read position and parsed state. The page and its update endpoint identify the transcript explicitly, and a tab follows that transcript for its lifetime. A shared server indexes open transcripts by resolved rollout path. Opening the same file again reuses its reader and URL, and opening another file gives it its own reader and URL. A future session picker can use the same open operation.
 
 ## Browser updates and reading behavior
 
@@ -32,14 +32,18 @@ uv tool install .
 
 # From the Codex composer, with the uv tool bin directory on PATH
 !codex-reader
+!codex-reader stop
 
 # From a regular shell
 codex-reader --thread THREAD_ID
 codex-reader --file /path/to/rollout.jsonl
 codex-reader --latest
+codex-reader --background --latest
 ```
 
-Bind the server to loopback and print the reader URL when it is ready. Open the browser once by default and support `--no-open` for manual use and testing. The composer invocation should return control after the server is ready. Support a foreground workflow for ordinary shells and provide a documented way to stop the reader. These workflows share transcript discovery, serving, and rendering.
+Bind the server to loopback and print the transcript URL when it is ready. Open the browser once per launch by default and support `--no-open` for manual use and testing. An invocation that uses the implicit `CODEX_THREAD_ID` selector defaults to background mode and returns control once the transcript is ready. Explicit selectors default to foreground mode. Use `--foreground` or `--background` to override the default. Ctrl-C stops a foreground server.
+
+The first background launch starts a detached server for the local user. Later launches use a Unix socket in a private per-user application directory to open a rollout on the same server. On macOS the socket lives at `~/Library/Application Support/codex-reader/control.sock`. Startup is serialized so concurrent launches share one server. The CLI uses the same socket for `codex-reader stop`, which shuts down the shared server and ends live updates in all its tabs. Closing a tab leaves the server running.
 
 ## First-release verification
 
@@ -47,11 +51,11 @@ Bind the server to loopback and print the reader URL when it is ready. Open the 
 - Use two rollout fixtures and confirm that writes to the other rollout leave the selected reader on its original thread. Verify clear errors for a missing ID, a missing file, and duplicate matches.
 - Write an incomplete line and then complete it. Include an unfamiliar record and confirm that later messages still appear.
 - In a real browser, verify that the reader follows at the bottom and preserves its position when scrolled up. Exercise any controls that ship while an update arrives.
-- Launch from an active Codex composer, confirm it returns control, and keep chatting while the browser updates. Verify a regular-shell launch, `--no-open`, relaunch, shutdown, and loopback-only serving.
+- Launch from an active Codex composer, confirm it returns control, and keep chatting while the browser updates. Open another rollout in background mode and check that both tabs follow their own conversation on the same server. Verify a foreground launch, `--no-open`, shutdown, relaunch, and loopback-only serving.
 
 ## Decisions to revisit
 
-- Decide whether repeated invocations should reopen an existing reader. Add session browsing when there is a clear workflow for choosing and switching between conversations.
+- Add session browsing when there is a clear workflow for choosing and switching between conversations.
 - Revisit polling if updates feel slow in use. Server-sent events can deliver changes sooner after a rollout write. If we need token-level deltas or support for another Codex storage backend, evaluate App Server as a transcript source. These decisions affect different layers and can be made independently. [Codex App Server item deltas](https://learn.chatgpt.com/docs/app-server#item-deltas)
 
 ## Prior art

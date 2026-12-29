@@ -1,7 +1,10 @@
 # Install and launch from Codex
 
-Install Codex Reader from a clean checkout with `uv tool install .` and verify that the installed command can render a fixture. Make launch work from the Codex composer and a regular shell. Print the loopback URL when ready, open the browser by default, support `--no-open`, and return control to the composer. Support foreground shell use and verify relaunch and shutdown.
+Install Codex Reader from a clean checkout with `uv tool install .` and launch it from the Codex composer or a regular shell. Composer launches share one on-demand server that can serve several conversations at once. Print the loopback URL when ready, open the browser by default, and return control to the composer. Support foreground use, `--no-open`, and a command to stop the shared server.
 
 ## Tasks
 
-TODO
+1. [Serve several rollouts from one server](task-20261229-serve-several-rollouts-from-one-server.md)
+2. [Manage the shared background server](task-20261229-manage-the-shared-background-server.md)
+3. [Launch and stop the reader from the CLI](task-20261229-launch-and-stop-the-reader-from-the-cli.md)
+4. [Document and verify the installed reader](task-20261229-document-and-verify-the-installed-reader.md)
