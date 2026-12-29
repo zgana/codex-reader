@@ -4,24 +4,44 @@ Codex Reader opens Codex conversations in your browser. Follow a live thread whi
 
 ## Install
 
-With [uv installed](https://docs.astral.sh/uv/getting-started/installation/), run this from any directory. The reader requires Python 3.14 or later, which uv can install if needed.
+Install Git and [uv](https://docs.astral.sh/uv/getting-started/installation/), then run this from any directory. The reader requires Python 3.14 or later, which uv can install if needed.
 
 ```sh
 uv tool install git+https://github.com/zgana/codex-reader.git
 codex-reader --help
 ```
 
-If your shell can’t find `codex-reader`, run `uv tool update-shell` and open a new terminal.
+If your shell can’t find `codex-reader`, run `uv tool update-shell` and open a new terminal. Start Codex from that terminal so it can find the command too.
 
-## Open a conversation
+To have Codex help with setup, give it the [GitHub repository URL](https://github.com/zgana/codex-reader) and ask it to follow this README.
 
-In a separate terminal, run `codex-reader --latest` to follow the most recently updated Codex conversation. Open the local URL printed in the terminal. Leave the command running while you read and press Ctrl-C to stop it.
+## Follow the conversation you’re in
 
-Use `codex-reader --thread THREAD_ID` to open a specific conversation, or `codex-reader --file /path/to/rollout.jsonl` to open a saved transcript.
+On macOS or Linux, type this in the Codex composer, including the leading `!`.
 
-To have Codex walk you through setup, give it the [GitHub repository URL](https://github.com/zgana/codex-reader) and ask it to follow this README.
+```text
+!codex-reader
+```
+
+The reader opens the current conversation in your default browser and prints its local URL. You can keep chatting while the page updates. Use `!codex-reader --no-open` to get the URL without opening a tab.
+
+Background launches share one server. Closing a tab leaves it running. Use `!codex-reader stop` from the composer or `codex-reader stop` from a terminal to stop live updates in all its tabs.
+
+## Open a conversation from a terminal
+
+Choose the most recently modified rollout, a thread ID, or a saved rollout file.
+
+```sh
+codex-reader --latest
+codex-reader --thread THREAD_ID
+codex-reader --file /path/to/rollout.jsonl
+```
+
+These commands run in the foreground by default. Keep the terminal open while you read and press Ctrl-C to stop it. Add `--background` to use the shared server or `--no-open` to open the printed URL yourself.
 
 ## Update
+
+Stop the shared server if it’s running, then update the installed tool from GitHub.
 
 ```sh
 uv tool install --upgrade git+https://github.com/zgana/codex-reader.git
