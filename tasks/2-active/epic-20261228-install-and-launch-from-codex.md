@@ -4,7 +4,7 @@ Install Codex Reader directly from the public GitHub repo with `uv tool` and lau
 
 ## Tasks
 
-1. [Serve several rollouts from one server](task-20261229-serve-several-rollouts-from-one-server.md)
-2. [Manage the shared background server](task-20261229-manage-the-shared-background-server.md)
-3. [Launch and stop the reader from the CLI](task-20261229-launch-and-stop-the-reader-from-the-cli.md)
-4. [Document and verify the installed reader](task-20261229-document-and-verify-the-installed-reader.md)
+1. [Serve several rollouts from one server](../3-done/task-20261229-serve-several-rollouts-from-one-server.md)
+2. [Manage the shared background server](../1-todo/task-20261229-manage-the-shared-background-server.md)
+3. [Launch and stop the reader from the CLI](../1-todo/task-20261229-launch-and-stop-the-reader-from-the-cli.md)
+4. [Document and verify the installed reader](../1-todo/task-20261229-document-and-verify-the-installed-reader.md)

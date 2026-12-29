@@ -1,4 +1,4 @@
-"""Serve the transcript page for the rollout selected at launch."""
+"""Serve live transcript pages for one or more open rollouts."""
 
 from pathlib import Path
 from threading import Lock
@@ -15,43 +15,101 @@ from .rollout import RolloutReader
 _NO_CACHE = {"Cache-Control": "no-store"}
 
 
-def create_app(rollout_path: Path) -> FastAPI:
-    """Serve a live view of the selected rollout.
+class _OpenTranscript:
+    """Keep a rollout's reader and change log consistent across requests."""
 
-    Read once before startup so file errors reach the CLI. Serialize later
-    reads and rendering so each response matches its cursor.
+    def __init__(self, path: Path) -> None:
+        self.reader = RolloutReader(path)
+        self.reader.read_appended()
+        self.lock = Lock()
+
+
+class TranscriptRegistry:
+    """Reuse the same transcript ID and reader for each resolved rollout path."""
+
+    def __init__(self) -> None:
+        self._ids_by_path: dict[Path, str] = {}
+        self._transcripts: dict[str, _OpenTranscript] = {}
+        self._lock = Lock()
+
+    def open_rollout(self, rollout_path: Path) -> str:
+        """Open a rollout and return its ID for page and update URLs.
+
+        Read before registering so open failures reach the caller. Read outside
+        the registry lock so existing transcripts can still respond. If two
+        callers open the same path together, both use the first registered ID.
+        """
+        path = rollout_path.resolve()
+        with self._lock:
+            existing_id = self._ids_by_path.get(path)
+        if existing_id is not None:
+            return existing_id
+
+        transcript = _OpenTranscript(path)
+        with self._lock:
+            transcript_id = self._ids_by_path.setdefault(path, uuid4().hex)
+            self._transcripts.setdefault(transcript_id, transcript)
+            return transcript_id
+
+    def get(self, transcript_id: str) -> _OpenTranscript | None:
+        """Find the reader and lock for a transcript URL."""
+        with self._lock:
+            return self._transcripts.get(transcript_id)
+
+
+def _refresh(reader: RolloutReader) -> None:
+    """Read new records and report read failures to the browser."""
+    try:
+        reader.read_appended()
+    except (OSError, ValueError) as error:
+        raise HTTPException(status_code=503, detail=str(error)) from error
+
+
+def create_app(
+    rollout_path: Path | None = None, *, transcripts: TranscriptRegistry | None = None
+) -> FastAPI:
+    """Serve the open transcripts, with an optional initial transcript at the root.
+
+    A caller that opens rollouts after startup can share its registry with the
+    app and use the transcript_page route to build URLs from the returned IDs.
     """
-    reader = RolloutReader(rollout_path)
-    reader.read_appended()
-    lock = Lock()
-    selected_id = uuid4().hex
+    registry = transcripts if transcripts is not None else TranscriptRegistry()
+    selected_id = registry.open_rollout(rollout_path) if rollout_path is not None else None
     app = FastAPI(openapi_url=None)
     app.mount("/static", StaticFiles(directory=Path(__file__).with_name("static")), name="static")
 
-    def refresh() -> None:
-        try:
-            reader.read_appended()
-        except (OSError, ValueError) as error:
-            raise HTTPException(status_code=503, detail=str(error)) from error
+    def find_transcript(transcript_id: str) -> _OpenTranscript:
+        transcript = registry.get(transcript_id)
+        if transcript is None:
+            raise HTTPException(status_code=404, detail="Transcript not found.")
+        return transcript
 
-    @app.get("/", response_class=HTMLResponse)
-    def index() -> HTMLResponse:
-        with lock:
-            refresh()
-            url = app.url_path_for("transcript_updates", transcript_id=selected_id)
+    @app.get("/transcripts/{transcript_id}", response_class=HTMLResponse)
+    def transcript_page(transcript_id: str) -> HTMLResponse:
+        transcript = find_transcript(transcript_id)
+        with transcript.lock:
+            reader = transcript.reader
+            _refresh(reader)
+            url = app.url_path_for("transcript_updates", transcript_id=transcript_id)
             page = render_transcript(reader.turns, updates_url=url, cursor=len(reader.changes))
         return HTMLResponse(page, headers=_NO_CACHE)
 
+    @app.get("/", response_class=HTMLResponse)
+    def index() -> HTMLResponse:
+        if selected_id is None:
+            raise HTTPException(status_code=404, detail="Transcript not found.")
+        return transcript_page(selected_id)
+
     @app.get("/transcripts/{transcript_id}/updates")
     def transcript_updates(transcript_id: str, after: Annotated[int, Query(ge=0)]) -> JSONResponse:
-        if transcript_id != selected_id:
-            raise HTTPException(status_code=404, detail="Transcript not found.")
-        with lock:
+        transcript = find_transcript(transcript_id)
+        with transcript.lock:
+            reader = transcript.reader
             if after > len(reader.changes):
                 raise HTTPException(
                     status_code=400, detail="Update cursor is ahead of this transcript."
                 )
-            refresh()
+            _refresh(reader)
             # A client may have missed both the call and its result. Keep the
             # call's position and send its latest contents once.
             changes = {change.entry.id: change for change in reader.changes[after:]}
