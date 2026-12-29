@@ -1,20 +1,23 @@
 """Open a Codex transcript from a shell."""
 
+import asyncio
 import os
+import webbrowser
 from pathlib import Path
 from typing import Annotated
 
 import typer
-import uvicorn
 
+from .daemon import DaemonError, open_background, stop_background
 from .discovery import find_latest_rollout, find_rollout
-from .server import create_app
+from .server import ReaderServer, create_app
 
 app = typer.Typer(add_completion=False)
 
 
-@app.command()
+@app.callback(invoke_without_command=True)
 def read_transcript(
+    context: typer.Context,
     rollout_path: Annotated[
         Path | None, typer.Option("--file", help="Path to a saved Codex rollout.")
     ] = None,
@@ -24,10 +27,24 @@ def read_transcript(
     latest: Annotated[
         bool, typer.Option("--latest", help="Open the most recently modified Codex rollout.")
     ] = False,
+    background: Annotated[
+        bool, typer.Option("--background", help="Use the shared background server.")
+    ] = False,
+    foreground: Annotated[
+        bool, typer.Option("--foreground", help="Run the server in this terminal.")
+    ] = False,
+    no_open: Annotated[
+        bool, typer.Option("--no-open", help="Print the URL without opening the browser.")
+    ] = False,
 ) -> None:
-    """Serve a transcript on a local URL. With no flags, use CODEX_THREAD_ID."""
-    if sum((rollout_path is not None, thread_id is not None, latest)) > 1:
+    """Open a transcript locally. With no selector, use CODEX_THREAD_ID."""
+    if context.invoked_subcommand is not None:
+        return
+    selectors = sum((rollout_path is not None, thread_id is not None, latest))
+    if selectors > 1:
         raise typer.BadParameter("Choose one of --file, --thread, or --latest.")
+    if background and foreground:
+        raise typer.BadParameter("Choose one of --background or --foreground.")
 
     selector = "--file"
     try:
@@ -43,8 +60,41 @@ def read_transcript(
                     "Supply --file, --thread, or --latest, or set CODEX_THREAD_ID."
                 )
             rollout_path = find_rollout(thread_id)
+        if background or (not foreground and selectors == 0):
+            _show_url(open_background(rollout_path), no_open=no_open)
+            return
         reader_app = create_app(rollout_path)
+    except DaemonError as error:
+        typer.echo(str(error), err=True)
+        raise typer.Exit(1) from error
     except (OSError, ValueError) as error:
         raise typer.BadParameter(str(error), param_hint=selector) from error
 
-    uvicorn.run(reader_app, host="127.0.0.1", port=0, access_log=False)
+    async def on_ready(url: str) -> None:
+        await asyncio.to_thread(_show_url, url, no_open=no_open)
+
+    ReaderServer(reader_app, on_ready).run()
+
+
+@app.command()
+def stop() -> None:
+    """Stop the shared background reader."""
+    try:
+        stopped = stop_background()
+    except DaemonError as error:
+        typer.echo(str(error), err=True)
+        raise typer.Exit(1) from error
+    typer.echo("Background reader stopped." if stopped else "No background reader is running.")
+
+
+def _show_url(url: str, *, no_open: bool) -> None:
+    """Print the ready URL and open the default browser when requested."""
+    typer.echo(url)
+    if no_open:
+        return
+    try:
+        if webbrowser.open(url):
+            return
+    except OSError, webbrowser.Error:
+        pass
+    typer.echo("Could not open the default browser. Open the URL above.", err=True)

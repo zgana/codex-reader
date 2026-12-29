@@ -1,10 +1,13 @@
 """Serve live transcript pages for one or more open rollouts."""
 
+from collections.abc import Awaitable, Callable
 from pathlib import Path
+from socket import socket
 from threading import Lock
 from typing import Annotated
 from uuid import uuid4
 
+import uvicorn
 from fastapi import FastAPI, HTTPException, Query
 from fastapi.responses import HTMLResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
@@ -13,6 +16,21 @@ from .render import render_entry, render_transcript
 from .rollout import RolloutReader
 
 _NO_CACHE = {"Cache-Control": "no-store"}
+
+
+class ReaderServer(uvicorn.Server):
+    """Run a loopback server and report its address once it can accept requests."""
+
+    def __init__(self, app: FastAPI, on_ready: Callable[[str], Awaitable[None]]) -> None:
+        super().__init__(uvicorn.Config(app, host="127.0.0.1", port=0, access_log=False))
+        self._on_ready = on_ready
+
+    async def startup(self, sockets: list[socket] | None = None) -> None:
+        """Notify the launcher after Uvicorn binds the HTTP socket."""
+        await super().startup(sockets=sockets)
+        if self.started:
+            host, port = self.servers[0].sockets[0].getsockname()[:2]
+            await self._on_ready(f"http://{host}:{port}")
 
 
 class _OpenTranscript:
