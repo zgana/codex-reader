@@ -1,5 +1,24 @@
 (() => {
   const transcript = document.getElementById("transcript");
+  const copyStatus = document.getElementById("copy-status");
+  let copyStatusTimer;
+
+  transcript.addEventListener("click", async (event) => {
+    const button = event.target.closest("button[data-copy-message], button[data-copy-path]");
+    if (!button) return;
+
+    const path = button.dataset.copyPath;
+    try {
+      await navigator.clipboard.writeText(path ?? JSON.parse(button.dataset.copyMessage));
+      copyStatus.textContent = path === undefined ? "Message copied" : "Path copied";
+    } catch {
+      copyStatus.textContent = "Could not copy to clipboard";
+    }
+    window.clearTimeout(copyStatusTimer);
+    copyStatusTimer = window.setTimeout(() => { copyStatus.textContent = ""; }, 2500);
+  });
+
+  if (!transcript.dataset.updatesUrl) return;
   const jumpButton = document.getElementById("jump-to-latest");
   const updateStatus = document.getElementById("update-status");
   const url = new URL(transcript.dataset.updatesUrl, window.location.href);

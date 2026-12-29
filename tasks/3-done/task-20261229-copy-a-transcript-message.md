@@ -1,6 +1,6 @@
 # Copy a transcript message
 
-Give user prompts and assistant replies a copy action. Try copying a reply with headings, lists, and a code block into a text editor to decide whether the clipboard should contain the source Markdown or the rendered text.
+Give user prompts and assistant replies a copy action. Copy the source Markdown so headings, lists, tables, and code retain their syntax and indentation when pasted into an editor.
 
 ## Done when
 

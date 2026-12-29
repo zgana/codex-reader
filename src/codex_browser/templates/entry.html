@@ -1,6 +1,9 @@
 {% if entry is message %}
 <article class="{{ entry.role }}" id="{{ entry.id }}">
-  <h2 class="role">{{ "User" if entry.role == "user" else "Assistant" }}</h2>
+  <header class="message-header">
+    <h2 class="role">{{ "User" if entry.role == "user" else "Assistant" }}</h2>
+    <button type="button" class="copy-button" aria-label="Copy message" data-copy-message="{{ entry.text | tojson | forceescape }}">Copy</button>
+  </header>
   <div class="message">{{ entry.text | markdown }}</div>
 </article>
 {% else %}

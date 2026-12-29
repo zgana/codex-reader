@@ -1,7 +1,10 @@
+import json
+import re
+from html import unescape
 from pathlib import Path
 from unittest import TestCase
 
-from codex_browser.render import render_transcript
+from codex_browser.render import render_entry, render_transcript
 from codex_browser.rollout import parse_rollout
 from codex_browser.transcript import Message, ToolActivity, Turn
 
@@ -53,3 +56,43 @@ class RenderTranscriptTests(TestCase):
         self.assertRegex(page, r'<details class="tool-run" open>\s*<summary hidden>2 tool calls')
         self.assertRegex(page, r'<details class="tool-run">\s*<summary>3 tool calls')
         self.assertRegex(page, r'<details class="tool-run" open>\s*<summary>3 tool calls')
+
+    def test_formats_tables_and_preserves_copyable_markdown(self) -> None:
+        markdown = (
+            "## Heading\n\n| Name | Value |\n| --- | --- |\n| ~~old~~ | **new** |\n\n"
+            "- _Italic_ and `~~literal~~`\n\n```py\nif True:\n    pass\n```\n<u>under</u>"
+        )
+        entry = Message("entry-1", "assistant", markdown)
+        fragment = render_entry(entry)
+        page = render_transcript([Turn("turn-1", [entry])])
+
+        self.assertIn(fragment.strip(), page)
+        self.assertIn('<div class="table-scroll"><table>', fragment)
+        self.assertIn("<th>Name</th>", fragment)
+        self.assertIn("<td><s>old</s></td>", fragment)
+        self.assertIn("<td><strong>new</strong></td>", fragment)
+        self.assertIn("<h2>Heading</h2>", fragment)
+        self.assertIn("<em>Italic</em> and <code>~~literal~~</code>", fragment)
+        self.assertIn("&lt;u&gt;under&lt;/u&gt;", fragment)
+        data = re.search(r'data-copy-message="([^"]+)"', fragment)
+        assert data is not None
+        self.assertEqual(json.loads(unescape(data[1])), markdown)
+
+    def test_routes_links_without_navigating_to_local_files(self) -> None:
+        markdown = (
+            "[Web](https://example.com) [Turn](#turn-1) [Local](</tmp/A B.py:12>) "
+            "[Relative](src/A.py:12) [Short](A.py:12) [URI](file:///tmp/A%20B.py:12) "
+            "[Unsupported](smb://example.com/a) ![Local image](file:///tmp/a.png) "
+            "[Unsafe](javascript:alert%281%29)"
+        )
+        fragment = render_entry(Message("entry-1", "assistant", markdown))
+        body = fragment.partition('<div class="message">')[2]
+        self.assertIn('<a href="https://example.com" target="_blank" rel="noopener">Web</a>', body)
+        self.assertIn('<a href="#turn-1">Turn</a>', body)
+        self.assertEqual(body.count('data-copy-path="/tmp/A B.py:12"'), 2)
+        self.assertIn('data-copy-path="src/A.py:12"', body)
+        self.assertIn('data-copy-path="A.py:12"', body)
+        self.assertIn("<span>Unsupported</span>", body)
+        self.assertIn("Local image", body)
+        self.assertNotIn("<img", body)
+        self.assertEqual(body.count('href="'), 2)

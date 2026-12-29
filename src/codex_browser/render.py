@@ -5,17 +5,15 @@ from collections.abc import Sequence
 from itertools import groupby
 
 from jinja2 import Environment, PackageLoader, select_autoescape
-from markdown_it import MarkdownIt
 from markupsafe import Markup
 
+from .markdown import message_markdown
 from .transcript import Message, ToolActivity, Turn
-
-_markdown = MarkdownIt("commonmark", {"html": False})
 
 
 def _render_markdown(text: str) -> Markup:
     """Allow the Markdown renderer's HTML into the autoescaped template."""
-    return Markup(_markdown.render(text))
+    return Markup(message_markdown.render(text))
 
 
 def _tool_preview(arguments: str) -> str:

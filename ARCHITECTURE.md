@@ -23,7 +23,9 @@ Serve the conversation on first load. Then poll roughly once a second for change
 
 Follow new messages when the reader is already at the bottom. When the reader scrolls up, preserve their place and offer a way to jump to the latest message. Keep user prompts and assistant replies easy to scan in long conversations and narrow windows. Make tool activity available in expandable sections.
 
-Use the live reader before settling the design of search, the theme picker, message copy, and Vim-style navigation. Try `j` and `k` for messages, `n` and `p` for turns, and `u` and `d` for scrolling. Decide what the copy button should include. Keep shortcuts out of the way while the reader is typing or using a picker.
+Messages render pipe tables and strikethrough alongside standard Markdown. Copy a message to get its source Markdown, including line breaks and code indentation. Web links open in a new tab, and local file references offer a path copy action.
+
+Use the live reader before settling the design of search, the theme picker, and Vim-style navigation. Try `j` and `k` for messages, `n` and `p` for turns, and `u` and `d` for scrolling. Keep shortcuts out of the way while the reader is typing or using a picker.
 
 ## Installation and launch
 
