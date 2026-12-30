@@ -1,5 +1,6 @@
 """Serve live transcript pages for one or more open rollouts."""
 
+import sqlite3
 from collections.abc import Awaitable, Callable
 from pathlib import Path
 from socket import socket
@@ -9,11 +10,12 @@ from uuid import uuid4
 
 import uvicorn
 from fastapi import FastAPI, HTTPException, Query
-from fastapi.responses import HTMLResponse, JSONResponse
+from fastapi.responses import HTMLResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 
 from .render import render_entry, render_transcript
 from .rollout import RolloutReader
+from .settings import SettingsStore, is_supported_setting, state_directory
 
 _NO_CACHE = {"Cache-Control": "no-store"}
 
@@ -84,7 +86,10 @@ def _refresh(reader: RolloutReader) -> None:
 
 
 def create_app(
-    rollout_path: Path | None = None, *, transcripts: TranscriptRegistry | None = None
+    rollout_path: Path | None = None,
+    *,
+    transcripts: TranscriptRegistry | None = None,
+    settings_path: Path | None = None,
 ) -> FastAPI:
     """Serve the open transcripts, with an optional initial transcript at the root.
 
@@ -92,6 +97,7 @@ def create_app(
     app and use the transcript_page route to build URLs from the returned IDs.
     """
     registry = transcripts if transcripts is not None else TranscriptRegistry()
+    settings = SettingsStore(settings_path or state_directory() / "settings.sqlite3")
     selected_id = registry.open_rollout(rollout_path) if rollout_path is not None else None
     app = FastAPI(openapi_url=None)
     app.mount("/static", StaticFiles(directory=Path(__file__).with_name("static")), name="static")
@@ -105,11 +111,19 @@ def create_app(
     @app.get("/transcripts/{transcript_id}", response_class=HTMLResponse)
     def transcript_page(transcript_id: str) -> HTMLResponse:
         transcript = find_transcript(transcript_id)
+        saved_settings, settings_notice = settings.read()
         with transcript.lock:
             reader = transcript.reader
             _refresh(reader)
             url = app.url_path_for("transcript_updates", transcript_id=transcript_id)
-            page = render_transcript(reader.turns, updates_url=url, cursor=len(reader.changes))
+            page = render_transcript(
+                reader.turns,
+                updates_url=url,
+                cursor=len(reader.changes),
+                saved_settings=saved_settings,
+                settings_notice=settings_notice,
+                settings_url=app.url_path_for("save_settings"),
+            )
         return HTMLResponse(page, headers=_NO_CACHE)
 
     @app.get("/", response_class=HTMLResponse)
@@ -117,6 +131,19 @@ def create_app(
         if selected_id is None:
             raise HTTPException(status_code=404, detail="Transcript not found.")
         return transcript_page(selected_id)
+
+    @app.patch("/settings", status_code=204, response_class=Response)
+    def save_settings(values: dict[str, str], missing_only: bool = False) -> None:
+        if not values or any(
+            not is_supported_setting(name, value) for name, value in values.items()
+        ):
+            raise HTTPException(status_code=422, detail="Unsupported reader settings.")
+        try:
+            settings.write(values, missing_only=missing_only)
+        except (OSError, sqlite3.Error) as error:
+            raise HTTPException(
+                status_code=503, detail="Could not save reader settings."
+            ) from error
 
     @app.get("/transcripts/{transcript_id}/updates")
     def transcript_updates(transcript_id: str, after: Annotated[int, Query(ge=0)]) -> JSONResponse:

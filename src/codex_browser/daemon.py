@@ -15,6 +15,7 @@ from time import monotonic, sleep
 from typing import BinaryIO
 
 from .server import ReaderServer, TranscriptRegistry, create_app
+from .settings import state_directory
 
 _START_TIMEOUT = 10
 _REQUEST_TIMEOUT = 30
@@ -29,7 +30,7 @@ class DaemonError(RuntimeError):
 def open_background(rollout_path: Path) -> str:
     """Open a rollout on the shared server, starting it when needed."""
     path = rollout_path.absolute()
-    directory = _state_directory()
+    directory = state_directory()
     try:
         with _lifecycle_lock(directory) as lock:
             control_path = directory / "control.sock"
@@ -48,7 +49,7 @@ def open_background(rollout_path: Path) -> str:
 
 def stop_background() -> bool:
     """Stop the shared server and wait for it to close its listener."""
-    directory = _state_directory()
+    directory = state_directory()
     try:
         with _lifecycle_lock(directory):
             control_path = directory / "control.sock"
@@ -65,14 +66,6 @@ def stop_background() -> bool:
     except (OSError, ValueError) as error:
         raise DaemonError(f"Could not stop the background reader: {error}") from error
     return True
-
-
-def _state_directory() -> Path:
-    """Locate the user's application directory for the control socket."""
-    if sys.platform == "darwin":
-        return Path.home() / "Library" / "Application Support" / "codex-reader"
-    state_home = os.environ.get("XDG_STATE_HOME")
-    return (Path(state_home) if state_home else Path.home() / ".local" / "state") / "codex-reader"
 
 
 @contextmanager
