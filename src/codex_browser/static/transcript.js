@@ -40,7 +40,6 @@
 
   const page = document.scrollingElement;
   let selectedMessage = null;
-  let turnCursor = null;
   let lastScrollY = window.scrollY;
   let scrollDirection = 1;
 
@@ -126,19 +125,14 @@
         window.getSelection()?.isCollapsed === false) return;
 
     const message = target.closest(".turn > article");
-    if (message) {
-      turnCursor = null;
-      selectMessage(message);
-    }
+    if (message) selectMessage(message);
   });
 
   function updateReadingCursor() {
     if (window.scrollY !== lastScrollY) {
       scrollDirection = window.scrollY > lastScrollY ? 1 : -1;
       lastScrollY = window.scrollY;
-      turnCursor = null;
     }
-    if (turnCursor && !isVisible(turnCursor)) turnCursor = null;
     if (selectedMessage && isVisible(selectedMessage)) return;
     const entries = messages();
     selectMessage(scrollDirection > 0 ? entries.find(isVisible) : entries.findLast(isVisible));
@@ -155,7 +149,6 @@
       target = entries.findLast((entry) => entry.getBoundingClientRect().bottom <= 0);
     }
     if (!target) return;
-    turnCursor = null;
     const {top, bottom} = target.getBoundingClientRect();
     if (top < 0 || bottom > page.clientHeight) window.scrollBy(0, top);
     selectMessage(target);
@@ -164,14 +157,16 @@
   function jumpTurn(direction) {
     const turns = Array.from(transcript.querySelectorAll(":scope > .turn"));
     // In a stretch of tool activity, use the middle of the viewport to locate the turn.
-    const current = turnCursor ?? selectedMessage?.parentElement ??
+    const current = selectedMessage?.parentElement ??
       turns.findLast((turn) => turn.getBoundingClientRect().top <= page.clientHeight / 2);
-    const target = turns[turns.indexOf(current) + direction];
-    if (!target) return;
-    window.scrollBy(0, target.getBoundingClientRect().top);
-    updateReadingCursor();
-    // Several turn starts can share a scroll position near the bottom of the page.
-    turnCursor = target;
+    for (let index = turns.indexOf(current) + direction; turns[index]; index += direction) {
+      const prompts = turns[index].querySelectorAll(":scope > article.user");
+      const prompt = prompts.item(newestFirst() ? prompts.length - 1 : 0);
+      if (!prompt) continue;
+      window.scrollBy(0, prompt.getBoundingClientRect().top);
+      selectMessage(prompt);
+      return;
+    }
   }
 
   document.addEventListener("keydown", (event) => {
@@ -203,10 +198,12 @@
     } else if (key === "n" || key === "p") {
       jumpTurn(key === "n" ? 1 : -1);
     } else if (key === "u" || key === "d") {
-      window.scrollBy(0, page.clientHeight * (key === "d" ? 2 / 3 : -2 / 3));
+      const direction = key === "d" ? 1 : -1;
+      const before = window.scrollY;
+      window.scrollBy(0, direction * page.clientHeight * 2 / 3);
+      if (window.scrollY === before) jumpMessage(direction);
     } else if (key === "g" || key === "G") {
       window.scrollTo(0, key === "g" ? 0 : page.scrollHeight);
-      turnCursor = null;
       const entries = messages();
       selectMessage(key === "g" ? entries.find(isVisible) : entries.findLast(isVisible));
     } else {
