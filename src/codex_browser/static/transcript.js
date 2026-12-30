@@ -3,6 +3,7 @@
   const copyStatus = document.getElementById("copy-status");
   const jumpButton = document.getElementById("jump-to-latest");
   const order = document.getElementById("reader-order");
+  const width = document.getElementById("reader-width");
   const settings = document.getElementById("reader-settings");
   const settingsToggle = document.querySelector('[popovertarget="reader-settings"]');
   const shortcutButton = document.getElementById("show-keyboard-reference");
@@ -66,7 +67,11 @@
     const anchor = readingAnchor();
     const top = anchor?.getBoundingClientRect().top;
     update();
-    if (anchor?.isConnected) window.scrollBy(0, anchor.getBoundingClientRect().top - top);
+    if (anchor?.isConnected) {
+      const rect = anchor.getBoundingClientRect();
+      // Reflow can make a partly visible message shorter than its old offset.
+      window.scrollBy(0, rect.top - Math.max(top, 1 - rect.height));
+    }
   }
 
   function applyOrder() {
@@ -88,6 +93,18 @@
     preserveReadingPosition(applyOrder);
     updateJumpButton();
     updateReadingCursor();
+  });
+  width.addEventListener("change", () => {
+    // Apply the layout before the shared settings listener saves the choice.
+    const applyWidth = () => { document.documentElement.dataset.width = width.value; };
+    if (jumpButton && isAtLatest()) {
+      applyWidth();
+      jumpToLatest();
+    } else {
+      preserveReadingPosition(applyWidth);
+      updateJumpButton();
+      updateReadingCursor();
+    }
   });
   document.addEventListener("DOMContentLoaded", () => {
     applyOrder();

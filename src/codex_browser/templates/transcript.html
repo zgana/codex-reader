@@ -13,7 +13,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Codex transcript</title>
   <script>
-    // Restore the palette before the transcript paints.
+    // Restore reader preferences before the transcript paints.
     (() => {
       const root = document.documentElement;
       const options = {{ setting_options | tojson }};
@@ -58,7 +58,7 @@
           const picker = document.getElementById(`reader-${name}`);
           picker.value = root.dataset[name];
           picker.addEventListener("change", () => {
-            root.dataset[name] = picker.value;
+            if (root.dataset[name] !== picker.value) root.dataset[name] = picker.value;
             if (url) {
               save({[name]: picker.value});
             } else {
@@ -107,6 +107,8 @@
       margin-inline: auto;
       padding: 1.5rem clamp(1rem, 4vw, 2rem) 3rem;
     }
+    :root[data-width="wide"] main { max-inline-size: 72rem; }
+    :root[data-width="full"] main { max-inline-size: none; }
     .reader-header h1 { font-size: 1.5rem; margin: 0 0 0.75rem; }
     #reader-settings, #keyboard-reference {
       box-sizing: border-box;

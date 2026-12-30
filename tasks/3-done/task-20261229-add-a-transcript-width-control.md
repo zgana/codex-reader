@@ -1,6 +1,6 @@
 # Add a transcript width control
 
-Add the agreed width control to the settings pane. Apply the selected width as the reader adjusts it and restore the selection on reload.
+Settings offers Default (`48rem`), Wide (`72rem`), and Full (window width with side gutters). The reader applies the selected width immediately and saves it with the other reader settings.
 
 ## Done when
 

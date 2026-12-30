@@ -53,6 +53,8 @@ An outline marks the current message as you read.
 
 Settings can show the whole transcript newest first, including messages and tool calls within each turn. Use **Jump to latest** to go to the newest entry and resume following.
 
+The Width setting offers Default (48rem), Wide (72rem), and Full (the window width with side gutters). The reader saves your choice with its other settings.
+
 ## Update
 
 Stop the shared server if it’s running, then update the installed tool from GitHub.
