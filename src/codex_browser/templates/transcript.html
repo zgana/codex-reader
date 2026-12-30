@@ -126,6 +126,38 @@
       --code-tag: var(--code-function);
       --code-attribute: light-dark(#8f550f, #fabd2f);
     }
+    :root[data-theme="nord"] {
+      /* Snow Storm and Polar Night, with Frost and Aurora syntax accents. */
+      --page: light-dark(#eceff4, #2e3440);
+      --text: light-dark(#2e3440, #d8dee9);
+      --link: light-dark(#3e5d85, #88c0d0);
+      --visited: light-dark(#765579, #c3a0c2);
+      --code-background: light-dark(#e5e9f0, #242933);
+      --code-text: var(--text);
+      --code-comment: light-dark(#4c566a, #8794ac);
+      --code-keyword: light-dark(#405e85, #81a1c1);
+      --code-string: light-dark(#486637, #a3be8c);
+      --code-number: light-dark(#765579, #b48ead);
+      --code-function: light-dark(#315b6b, #88c0d0);
+      --code-tag: var(--code-keyword);
+      --code-attribute: light-dark(#386661, #8fbcbb);
+    }
+    :root[data-theme="kanagawa"] {
+      /* Lotus and Wave, with stronger contrast for Lotus syntax and Wave comments. */
+      --page: light-dark(#f2ecbc, #1f1f28);
+      --text: light-dark(#545464, #dcd7ba);
+      --link: light-dark(#405886, #7e9cd8);
+      --visited: light-dark(#624c83, #b8b4d0);
+      --code-background: light-dark(#e5ddb0, #16161d);
+      --code-text: var(--text);
+      --code-comment: light-dark(#625f53, #89887e);
+      --code-keyword: light-dark(#624c83, #957fb8);
+      --code-string: light-dark(#4e6735, #98bb6c);
+      --code-number: light-dark(#963e5c, #d27e99);
+      --code-function: var(--link);
+      --code-tag: light-dark(#3c635d, #7aa89f);
+      --code-attribute: light-dark(#6c5a31, #e6c384);
+    }
     body {
       margin: 0;
       color: var(--text);
@@ -314,7 +346,7 @@
     }
     .patch-file {
       --patch-border: color-mix(in srgb, var(--text) 21%, var(--page));
-      --patch-added: light-dark(#176b37, #77d88b);
+      --patch-added: light-dark(#176437, #77d88b);
       --patch-removed: light-dark(#a1282b, #ff9494);
       background: var(--page);
       border: 1px solid var(--patch-border);

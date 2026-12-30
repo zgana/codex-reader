@@ -8,7 +8,13 @@ from pathlib import Path
 
 SETTING_OPTIONS = {
     "appearance": (("system", "System"), ("light", "Light"), ("dark", "Dark")),
-    "theme": (("default", "Default"), ("catppuccin", "Catppuccin"), ("gruvbox", "Gruvbox")),
+    "theme": (
+        ("default", "Default"),
+        ("catppuccin", "Catppuccin"),
+        ("gruvbox", "Gruvbox"),
+        ("nord", "Nord"),
+        ("kanagawa", "Kanagawa"),
+    ),
     "order": (("oldest", "Oldest first"), ("newest", "Newest first")),
     "width": (("default", "Default"), ("wide", "Wide"), ("full", "Full")),
 }
