@@ -1,3 +1,19 @@
+{% macro raw_call() %}
+    <h2 class="role">Arguments</h2>
+    <pre><code>{{ entry.arguments }}</code></pre>
+  {% if entry.output is not none %}
+    <div class="tool-output">
+      <h2 class="role">Output</h2>
+      <pre><code>{{ entry.output }}</code></pre>
+    </div>
+  {% endif %}
+{% endmacro %}
+{% macro command_body(result, show_status=false) %}
+      <h2 class="role">Command</h2>
+      <pre><code>{{ result.command }}</code></pre>
+      <h2 class="role">Output{% if show_status and result.status %} <span class="tool-command-status">{{ result.status }}</span>{% endif %}</h2>
+      {% if result.output %}<pre><code>{{ result.output }}</code></pre>{% else %}<p>No output</p>{% endif %}
+{% endmacro %}
 {% if entry is message %}
 <article class="{{ entry.role }}" id="{{ entry.id }}">
   <header class="message-header">
@@ -10,36 +26,27 @@
 <details class="tool-call" id="{{ entry.id }}">
   {% set preview = (entry.command_label | short_preview) if entry.command_label else (entry.arguments | tool_preview) %}
   <summary>{{ entry.name }}{% if preview %}<span class="tool-preview"> · {{ preview }}</span>{% endif %}</summary>
-  {% if entry.command_label %}
-  <details class="tool-command-detail">
-    <summary>Arguments</summary>
-    <pre><code>{{ entry.arguments }}</code></pre>
-  </details>
-  {% else %}
-  <h2 class="role">Arguments</h2>
-  <pre><code>{{ entry.arguments }}</code></pre>
-  {% endif %}
-  {% if entry.output is not none %}
-  <div class="tool-output">
-    {% if entry.command_results %}
+  {% if entry.command_results %}
+  <div class="tool-commands">
+    {% if entry.command_results | length == 1 %}
+    {{ command_body(entry.command_results[0], show_status=true) }}
+    {% else %}
     {% for result in entry.command_results %}
-    <details class="tool-command-detail tool-command">
+    <details class="tool-command">
       <summary><code>{{ result.command | short_preview }}</code>{% if result.status %} <span class="tool-command-status">{{ result.status }}</span>{% endif %}</summary>
-      <h2 class="role">Command</h2>
-      <pre><code>{{ result.command }}</code></pre>
-      <h2 class="role">Output</h2>
-      {% if result.output %}<pre><code>{{ result.output }}</code></pre>{% else %}<p>No output</p>{% endif %}
+      {{ command_body(result) }}
     </details>
     {% endfor %}
-    <details class="tool-command-detail">
-      <summary>Raw output</summary>
-      <pre><code>{{ entry.output }}</code></pre>
-    </details>
-    {% else %}
-    <h2 class="role">Output</h2>
-    <pre><code>{{ entry.output }}</code></pre>
     {% endif %}
   </div>
+  {% endif %}
+  {% if entry.command_label %}
+  <details class="tool-raw">
+    <summary>Raw</summary>
+    {{ raw_call() }}
+  </details>
+  {% else %}
+  {{ raw_call() }}
   {% endif %}
 </details>
 {% endif %}

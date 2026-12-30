@@ -192,13 +192,21 @@
     .tool-run > .tool-call { margin: 0.5rem 0 0; }
     .tool-run:has(> summary[hidden]) > .tool-call { margin: 0 0 1rem; }
     .tool-preview { font-weight: normal; }
-    .tool-command-detail {
+    .tool-command {
       margin: 0.5rem 0 0;
       padding: 0.5rem 0.75rem;
     }
-    .tool-command-detail summary { margin-block-end: 0.35rem; }
-    .tool-command-detail > :last-child { margin-block-end: 0; }
-    .tool-command-status { margin-inline-start: 0.5rem; font-size: 0.875rem; }
+    .tool-commands { margin-block-start: 0.5rem; }
+    .tool-commands > :last-child, .tool-command > :last-child,
+    .tool-raw > :last-child, .tool-raw .tool-output > :last-child { margin-block-end: 0; }
+    .tool-command-status { margin-inline-start: 0.5rem; font-size: 0.875rem; font-weight: normal; }
+    .tool-raw {
+      margin: 0.75rem 0 0;
+      padding: 0;
+      background: transparent;
+    }
+    .tool-raw > summary { font-size: 0.875rem; }
+    .tool-command[open] > summary, .tool-raw[open] > summary { margin-block-end: 0.5rem; }
     summary {
       cursor: pointer;
       overflow-wrap: anywhere;

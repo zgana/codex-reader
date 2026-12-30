@@ -144,7 +144,10 @@
     if (existing) {
       const output = fragment.content.querySelector(".tool-output");
       if (output && !existing.querySelector(".tool-output")) {
-        existing.append(output);
+        const raw = existing.querySelector(":scope > .tool-raw");
+        const commands = fragment.content.querySelector(".tool-commands");
+        if (raw && commands) raw.before(commands);
+        (raw ?? existing).append(output);
       }
       return;
     }

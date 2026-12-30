@@ -82,8 +82,11 @@ for (const result of results) text(result);"""
         self.assertEqual(entry.output, "\n\n".join(blocks))
         html = render_entry(entry)
         self.assertIn("<pre><code>slow &lt;tag&gt;\n</code></pre>", html)
-        self.assertIn("<summary>Raw output</summary>", html)
-        self.assertEqual(html.count('class="tool-command-detail tool-command"'), 4)
+        commands, raw = html.split('<details class="tool-raw">')
+        self.assertEqual(commands.count('<details class="tool-command">'), 4)
+        self.assertIn("<summary>Raw</summary>", raw)
+        self.assertIn('<h2 class="role">Arguments</h2>', raw)
+        self.assertIn('<div class="tool-output">', raw)
 
     def test_sequential_printf_results_keep_block_boundaries(self) -> None:
         source = r"""// @exec: {"yield_time_ms": 1000}
@@ -159,3 +162,9 @@ text(await tools.exec_command({cmd:"printf second"}));"""
         assert isinstance(entry, ToolActivity)
         self.assertEqual(entry.command_label, "printf example")
         self.assertEqual(entry.command_results, (CommandResult("printf example", "example\n"),))
+        commands, raw = render_entry(entry).split('<details class="tool-raw">')
+        self.assertIn('<div class="tool-commands">', commands)
+        self.assertIn("<pre><code>printf example</code></pre>", commands)
+        self.assertIn("<pre><code>example\n</code></pre>", commands)
+        self.assertNotIn('<details class="tool-command">', commands)
+        self.assertIn("<pre><code>example\n</code></pre>", raw)
