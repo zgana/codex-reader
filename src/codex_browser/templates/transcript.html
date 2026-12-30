@@ -81,6 +81,16 @@
       --text: CanvasText;
       --link: LinkText;
       --visited: VisitedText;
+      /* Token colors from the Pygments default and github-dark palettes. */
+      --code-background: light-dark(#f8f8f8, #0d1117);
+      --code-text: light-dark(#1f2328, #e6edf3);
+      --code-comment: light-dark(#3d7b7b, #8b949e);
+      --code-keyword: light-dark(#008000, #ff7b72);
+      --code-string: light-dark(#ba2121, #a5d6ff);
+      --code-number: light-dark(#666666, #a5d6ff);
+      --code-function: light-dark(#0000ff, #d2a8ff);
+      --code-tag: light-dark(#008000, #7ee787);
+      --code-attribute: light-dark(#687822, #e6edf3);
     }
     :root[data-appearance="light"] { color-scheme: light; }
     :root[data-appearance="dark"] { color-scheme: dark; }
@@ -90,12 +100,31 @@
       --text: light-dark(#4c4f69, #cdd6f4);
       --link: light-dark(#1553c0, #89b4fa);
       --visited: light-dark(#7526ba, #cba6f7);
+      --code-background: light-dark(#e6e9ef, #181825);
+      --code-text: var(--text);
+      --code-comment: light-dark(#646779, #a6adc8);
+      --code-keyword: light-dark(#7f32d6, #cba6f7);
+      --code-string: light-dark(#406900, #a6e3a1);
+      --code-number: light-dark(#a34b00, #fab387);
+      --code-function: var(--link);
+      --code-tag: light-dark(#0b6c70, #94e2d5);
+      --code-attribute: var(--code-number);
     }
     :root[data-theme="gruvbox"] {
       --page: light-dark(#fbf1c7, #282828);
       --text: light-dark(#3c3836, #ebdbb2);
       --link: light-dark(#076678, #83a598);
       --visited: light-dark(#8f3f71, #d3869b);
+      /* Adjust low-contrast Pygments Gruvbox colors for these code backgrounds. */
+      --code-background: light-dark(#f2e5bc, #32302f);
+      --code-text: var(--text);
+      --code-comment: light-dark(#6f6156, #a89984);
+      --code-keyword: light-dark(#9d0006, #fb705d);
+      --code-string: light-dark(#68650b, #b8bb26);
+      --code-number: var(--visited);
+      --code-function: light-dark(#336948, #8ec07c);
+      --code-tag: var(--code-function);
+      --code-attribute: light-dark(#8f550f, #fabd2f);
     }
     body {
       margin: 0;
@@ -346,16 +375,15 @@
     }
     .patch-line.note { font-style: italic; }
     .patch-fallback { margin: 0; }
-    :is(.patch-lines, .message pre) :is([class^="syntax-k"], .syntax-ow, .syntax-nd) {
+    .patch-lines :is([class^="syntax-k"], .syntax-ow, .syntax-nd) {
       color: light-dark(#673f9b, #d5b7ff);
     }
-    :is(.patch-lines, .message pre) [class^="syntax-s"] { color: light-dark(#205735, #b6db95); }
-    :is(.patch-lines, .message pre) [class^="syntax-c"] { color: light-dark(#555d6a, #a8b6c7); }
-    :is(.patch-lines, .message pre) :is([class^="syntax-m"], .syntax-nb, .syntax-bp) {
+    .patch-lines [class^="syntax-s"] { color: light-dark(#205735, #b6db95); }
+    .patch-lines [class^="syntax-c"] { color: light-dark(#555d6a, #a8b6c7); }
+    .patch-lines :is([class^="syntax-m"], .syntax-nb, .syntax-bp) {
       color: light-dark(#754700, #ffd18b);
     }
-    :is(.patch-lines, .message pre) :is(.syntax-nf, .syntax-nc, .syntax-na),
-    .message pre .syntax-nt {
+    .patch-lines :is(.syntax-nf, .syntax-nc, .syntax-na) {
       color: light-dark(#074b88, #9dccff);
     }
     .patch-result { margin-block-start: 0.75rem; }
@@ -370,6 +398,19 @@
       background: color-mix(in srgb, var(--text) 8%, var(--page));
       border-radius: 0.25rem;
     }
+    .message pre {
+      background: var(--code-background);
+      color: var(--code-text);
+    }
+    .message pre [class^="syntax-c"] { color: var(--code-comment); }
+    .message pre :is([class^="syntax-k"], .syntax-ow, .syntax-nb, .syntax-bp) {
+      color: var(--code-keyword);
+    }
+    .message pre :is([class^="syntax-s"], .syntax-dl) { color: var(--code-string); }
+    .message pre :is([class^="syntax-m"], .syntax-il, .syntax-no) { color: var(--code-number); }
+    .message pre :is(.syntax-nf, .syntax-fm, .syntax-nc, .syntax-nd) { color: var(--code-function); }
+    .message pre .syntax-nt { color: var(--code-tag); }
+    .message pre .syntax-na { color: var(--code-attribute); }
     .reader-controls {
       position: fixed;
       inset-block-end: 1rem;
