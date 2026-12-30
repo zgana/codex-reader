@@ -2,7 +2,25 @@
   const transcript = document.getElementById("transcript");
   const copyStatus = document.getElementById("copy-status");
   const jumpButton = document.getElementById("jump-to-latest");
+  const order = document.getElementById("reader-order");
+  const settings = document.getElementById("reader-settings");
+  const shortcutButton = document.getElementById("show-keyboard-reference");
+  const shortcutDialog = document.getElementById("keyboard-reference");
   let copyStatusTimer;
+  let shortcutOpener;
+
+  function showShortcuts(opener = document.activeElement) {
+    shortcutOpener = opener;
+    shortcutDialog.showModal();
+  }
+
+  shortcutButton.addEventListener("click", () => showShortcuts(shortcutButton));
+  shortcutDialog.addEventListener("close", () => {
+    if (settings.contains(shortcutOpener) && !settings.matches(":popover-open")) {
+      settings.showPopover();
+    }
+    shortcutOpener?.focus({preventScroll: true});
+  });
 
   async function copyFromButton(button) {
     if (!button) return;
@@ -36,6 +54,45 @@
     const {top, bottom} = entry.getBoundingClientRect();
     return bottom > 0 && top < page.clientHeight;
   }
+
+  function readingAnchor() {
+    if (selectedMessage && isVisible(selectedMessage)) return selectedMessage;
+    return Array.from(transcript.querySelectorAll(".turn > article, .tool-call")).find(isVisible) ??
+      Array.from(transcript.children).find(isVisible);
+  }
+
+  function preserveReadingPosition(update) {
+    const anchor = readingAnchor();
+    const top = anchor?.getBoundingClientRect().top;
+    update();
+    if (anchor?.isConnected) window.scrollBy(0, anchor.getBoundingClientRect().top - top);
+  }
+
+  function applyOrder() {
+    if (transcript.dataset.order === order.value) return;
+    for (const turn of Array.from(transcript.querySelectorAll(":scope > .turn")).reverse()) {
+      for (const entry of Array.from(turn.children).reverse()) {
+        if (entry.classList.contains("tool-run")) {
+          // Keep the disclosure summary first, with the calls following it in display order.
+          Array.from(entry.children).slice(1).reverse().forEach((call) => entry.append(call));
+        }
+        turn.append(entry);
+      }
+      transcript.append(turn);
+    }
+    transcript.dataset.order = order.value;
+  }
+
+  order.addEventListener("change", () => {
+    preserveReadingPosition(applyOrder);
+    updateJumpButton();
+    updateReadingCursor();
+  });
+  document.addEventListener("DOMContentLoaded", () => {
+    applyOrder();
+    updateJumpButton();
+    updateReadingCursor();
+  });
 
   function selectMessage(message) {
     selectedMessage?.classList.remove("reading-cursor");
@@ -87,9 +144,16 @@
 
   document.addEventListener("keydown", (event) => {
     const {key} = event;
-    if (event.defaultPrevented || event.isComposing || event.ctrlKey || event.metaKey ||
-        event.altKey || (event.shiftKey && key !== "G") || event.target.isContentEditable ||
+    if (shortcutDialog.open || event.defaultPrevented || event.isComposing ||
+        event.ctrlKey || event.metaKey ||
+        event.altKey || event.target.isContentEditable ||
         event.target.closest?.("input, textarea, select")) return;
+    if (key === "?") {
+      event.preventDefault();
+      showShortcuts();
+      return;
+    }
+    if (event.shiftKey && key !== "G") return;
 
     if (!["j", "k", "n", "p", "u", "d", "g", "G", "c"].includes(key)) return;
     event.preventDefault();
@@ -101,8 +165,7 @@
     } else if (key === "u" || key === "d") {
       window.scrollBy(0, page.clientHeight * (key === "d" ? 2 / 3 : -2 / 3));
     } else if (key === "g" || key === "G") {
-      if (key === "g") window.scrollTo(0, 0);
-      else jumpToLatest();
+      window.scrollTo(0, key === "g" ? 0 : page.scrollHeight);
       turnCursor = null;
       const entries = messages();
       selectMessage(key === "g" ? entries.find(isVisible) : entries.findLast(isVisible));
@@ -124,16 +187,21 @@
   const toolRunTemplate = document.getElementById("tool-run-template");
   let cursor = transcript.dataset.cursor;
 
-  function isAtBottom() {
-    return page.scrollHeight - page.clientHeight - page.scrollTop <= 24;
+  function newestFirst() {
+    return transcript.dataset.order === "newest";
+  }
+
+  function isAtLatest() {
+    return newestFirst() ? page.scrollTop <= 24 :
+      page.scrollHeight - page.clientHeight - page.scrollTop <= 24;
   }
 
   function updateJumpButton() {
-    if (jumpButton) jumpButton.hidden = isAtBottom();
+    if (jumpButton) jumpButton.hidden = isAtLatest();
   }
 
   function jumpToLatest() {
-    window.scrollTo(0, page.scrollHeight);
+    window.scrollTo(0, newestFirst() ? 0 : page.scrollHeight);
     updateJumpButton();
     updateReadingCursor();
   }
@@ -190,19 +258,24 @@
       turn = document.createElement("div");
       turn.className = "turn";
       turn.id = turn_id;
-      transcript.append(turn);
+      if (newestFirst()) transcript.prepend(turn);
+      else transcript.append(turn);
     }
     if (fragment.content.firstElementChild.classList.contains("tool-call")) {
-      let run = turn.lastElementChild;
+      let run = newestFirst() ? turn.firstElementChild : turn.lastElementChild;
       if (!run?.classList.contains("tool-run")) {
         run = toolRunTemplate.content.firstElementChild.cloneNode(true);
-        turn.append(run);
+        if (newestFirst()) turn.prepend(run);
+        else turn.append(run);
       }
-      run.append(fragment.content);
+      if (newestFirst()) run.firstElementChild.after(fragment.content);
+      else run.append(fragment.content);
       const count = run.childElementCount - 1;
       const summary = run.firstElementChild;
       summary.textContent = `${count} tool calls`;
       summary.hidden = count < 3;
+    } else if (newestFirst()) {
+      turn.prepend(fragment.content);
     } else {
       turn.append(fragment.content);
     }
@@ -218,11 +291,13 @@
       }
       const {cursor: nextCursor, entries} = await response.json();
       if (entries.length) {
-        const follow = isAtBottom();
-        entries.forEach(applyEntry);
+        const follow = isAtLatest();
+        const update = () => entries.forEach(applyEntry);
         if (follow) {
+          update();
           jumpToLatest();
         } else {
+          preserveReadingPosition(update);
           updateJumpButton();
           updateReadingCursor();
         }

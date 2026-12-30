@@ -108,13 +108,10 @@
       padding: 1.5rem clamp(1rem, 4vw, 2rem) 3rem;
     }
     .reader-header h1 { font-size: 1.5rem; margin: 0 0 0.75rem; }
-    #reader-settings {
+    #reader-settings, #keyboard-reference {
       box-sizing: border-box;
       inline-size: min(16rem, calc(100% - 2rem));
       max-block-size: calc(100dvh - 5rem);
-      inset-block: 4rem auto;
-      inset-inline: auto 1rem;
-      margin: 0;
       overflow: auto;
       padding: 0.875rem 1rem;
       color: var(--text);
@@ -125,6 +122,14 @@
       font-size: 0.875rem;
       text-align: start;
     }
+    #reader-settings { inset-block: 4rem auto; inset-inline: auto 1rem; margin: 0; }
+    #keyboard-reference { inline-size: min(24rem, calc(100% - 2rem)); }
+    #keyboard-reference::backdrop { background: rgb(0 0 0 / 25%); }
+    #keyboard-reference h2 { font-size: 1rem; margin: 0; }
+    #keyboard-reference dl { display: grid; grid-template-columns: auto 1fr; gap: 0.5rem 1rem; }
+    #keyboard-reference dd { margin: 0; }
+    #keyboard-reference form { text-align: end; }
+    #show-keyboard-reference { margin-block-start: 0.75rem; }
     #reader-settings label {
       display: flex;
       align-items: center;
@@ -342,7 +347,8 @@
       z-index: 2;
       text-align: end;
     }
-    .settings-toggle, .reader-controls button, #update-status, #copy-status:not(:empty) {
+    .settings-toggle, .reader-controls button, #show-keyboard-reference,
+    #keyboard-reference button, #update-status, #copy-status:not(:empty) {
       color: var(--text);
       background: var(--page);
       border: 1px solid color-mix(in srgb, var(--text) 30%, var(--page));
@@ -376,7 +382,8 @@
       border-block-start: 2px solid currentColor;
     }
     #copy-status { margin-block: 0.5rem; }
-    .settings-toggle, .reader-controls button { cursor: pointer; }
+    .settings-toggle, .reader-controls button, #show-keyboard-reference,
+    #keyboard-reference button { cursor: pointer; }
   </style>
   <script src="/static/transcript.js" defer></script>
 </head>
@@ -402,20 +409,36 @@
     <p id="settings-save-status" class="settings-notice" role="status" hidden>
       Could not save settings. Changes apply to this page.
     </p>
+    <button id="show-keyboard-reference" type="button" aria-haspopup="dialog">Keyboard shortcuts</button>
   </aside>
+  <dialog id="keyboard-reference" aria-labelledby="keyboard-reference-title">
+    <h2 id="keyboard-reference-title">Keyboard shortcuts</h2>
+    <dl>
+      <dt><kbd>j</kbd> / <kbd>k</kbd></dt><dd>Next / previous message</dd>
+      <dt><kbd>n</kbd> / <kbd>p</kbd></dt><dd>Next / previous turn</dd>
+      <dt><kbd>u</kbd> / <kbd>d</kbd></dt><dd>Scroll up / down two-thirds of the window</dd>
+      <dt><kbd>g</kbd> / <kbd>G</kbd></dt><dd>Top / bottom of the transcript</dd>
+      <dt><kbd>c</kbd></dt><dd>Copy the outlined message</dd>
+      <dt><kbd>?</kbd></dt><dd>Open keyboard shortcuts</dd>
+    </dl>
+    <form method="dialog"><button autofocus>Close</button></form>
+  </dialog>
   <main>
     <header class="reader-header"><h1>Codex transcript</h1></header>
-    <div id="transcript"{% if updates_url %} data-updates-url="{{ updates_url }}" data-cursor="{{ cursor }}"{% endif %}>
-      {% for turn in turns %}
-      {% set last_turn = loop.last %}
+    {% set newest_first = saved_settings.get("order") == "newest" %}
+    <div id="transcript" data-order="{{ 'newest' if newest_first else 'oldest' }}"{% if updates_url %} data-updates-url="{{ updates_url }}" data-cursor="{{ cursor }}"{% endif %}>
+      {% for turn in (turns | reverse if newest_first else turns) %}
+      {% set last_turn = loop.first if newest_first else loop.last %}
       <div class="turn" id="{{ turn.id }}">
-        {% for run in turn.entries | entry_runs %}
+        {% set runs = turn.entries | entry_runs %}
+        {% for run in (runs | reverse if newest_first else runs) %}
         {% if run[0] is message %}
-          {% for entry in run %}
+          {% for entry in (run | reverse if newest_first else run) %}
           {% include "entry.html" %}
           {% endfor %}
         {% else %}
-          {{ tool_run(run, last_turn and loop.last) }}
+          {{ tool_run((run | reverse | list) if newest_first else run,
+                      last_turn and (loop.first if newest_first else loop.last)) }}
         {% endif %}
         {% endfor %}
       </div>

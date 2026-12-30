@@ -12,6 +12,15 @@ FIXTURE = Path(__file__).parent / "fixtures" / "saved-rollout.jsonl"
 
 
 class RenderTranscriptTests(TestCase):
+    def test_newest_first_reverses_messages_and_tool_calls(self) -> None:
+        turns = parse_rollout(FIXTURE)
+        page = render_transcript(turns, saved_settings={"order": "newest"})
+
+        entries = [entry for turn in reversed(turns) for entry in reversed(turn.entries)]
+        positions = [page.index(f'id="{entry.id}"') for entry in entries]
+        self.assertEqual(positions, sorted(positions))
+        self.assertIn('data-order="newest"', page)
+
     def test_renders_fixture_in_order_with_stable_ids(self) -> None:
         turns = parse_rollout(FIXTURE)
         page = render_transcript(turns)
