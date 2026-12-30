@@ -1,10 +1,20 @@
 {% macro raw_call() %}
+  {% if entry.arguments or not entry.completion_record %}
+    <div class="tool-arguments">
     <h2 class="role">Arguments</h2>
     <pre><code>{{ entry.arguments }}</code></pre>
+    </div>
+  {% endif %}
   {% if entry.output is not none %}
     <div class="tool-output">
       <h2 class="role">Output</h2>
       <pre><code>{{ entry.output }}</code></pre>
+    </div>
+  {% endif %}
+  {% if entry.completion_record %}
+    <div class="tool-completion">
+      <h2 class="role">Structured completion</h2>
+      <pre><code>{{ entry.completion_record }}</code></pre>
     </div>
   {% endif %}
 {% endmacro %}
@@ -12,7 +22,26 @@
       <h2 class="role">Command</h2>
       <pre><code>{{ result.command }}</code></pre>
       <h2 class="role">Output{% if show_status and result.status %} <span class="tool-command-status">{{ result.status }}</span>{% endif %}</h2>
-      {% if result.output %}<pre><code>{{ result.output }}</code></pre>{% else %}<p>No output</p>{% endif %}
+      {% if result.output %}<pre><code>{{ result.output }}</code></pre>{% elif result.output is none %}<p>No output recorded</p>{% else %}<p>No output</p>{% endif %}
+{% endmacro %}
+{% macro formatted_tool() %}
+  {% if entry.patch_files or entry.patch_output is not none %}
+  {% include "patch.html" %}
+  {% endif %}
+  {% if entry.command_results %}
+  <div class="tool-commands">
+    {% if entry.command_results | length == 1 %}
+    {{ command_body(entry.command_results[0], show_status=not entry.completion_record) }}
+    {% else %}
+    {% for result in entry.command_results %}
+    <details class="tool-command">
+      <summary><code>{{ result.command | short_preview }}</code>{% if result.status %} <span class="tool-command-status">{{ result.status }}</span>{% endif %}</summary>
+      {{ command_body(result) }}
+    </details>
+    {% endfor %}
+    {% endif %}
+  </div>
+  {% endif %}
 {% endmacro %}
 {% if entry is message %}
 <article class="{{ entry.role }}" id="{{ entry.id }}">
@@ -24,29 +53,26 @@
 </article>
 {% else %}
 <details class="tool-call" id="{{ entry.id }}">
+  {% set status = entry.patch_status or (entry.command_results[0].status if entry.completion_record and entry.command_results else none) %}
   {% if entry.patch_files %}
   {% set preview = (entry.patch_files[0].path | short_preview) if entry.patch_files | length == 1 else (entry.patch_files | length) ~ " files" %}
-  <summary>apply_patch<span class="tool-preview"> · {{ preview }}</span></summary>
-  {% include "patch.html" %}
+  {% set name = entry.name if entry.script_preview else "apply_patch" %}
   {% else %}
   {% set preview = (entry.command_label | short_preview) if entry.command_label else (entry.arguments | tool_preview) %}
-  <summary>{{ entry.name }}{% if preview %}<span class="tool-preview"> · {{ preview }}</span>{% endif %}</summary>
+  {% set name = entry.name %}
   {% endif %}
-  {% if entry.command_results %}
-  <div class="tool-commands">
-    {% if entry.command_results | length == 1 %}
-    {{ command_body(entry.command_results[0], show_status=true) }}
-    {% else %}
-    {% for result in entry.command_results %}
-    <details class="tool-command">
-      <summary><code>{{ result.command | short_preview }}</code>{% if result.status %} <span class="tool-command-status">{{ result.status }}</span>{% endif %}</summary>
-      {{ command_body(result) }}
-    </details>
-    {% endfor %}
+  <summary>{{ name }}{% if preview %}<span class="tool-preview"> · {{ preview }}</span>{% endif %}{% if status %}<span class="tool-command-status">{{ status }}</span>{% endif %}</summary>
+  {% if entry.script_preview %}
+    {% if entry.command_results or entry.patch_files %}
+  <details class="tool-script">
+    <summary>Script preview</summary>
+    {{ formatted_tool() }}
+  </details>
     {% endif %}
-  </div>
+  {% else %}
+  {{ formatted_tool() }}
   {% endif %}
-  {% if entry.command_label or entry.patch_files %}
+  {% if entry.command_label or entry.patch_files or entry.completion_record %}
   <details class="tool-raw">
     <summary>Raw</summary>
     {{ raw_call() }}

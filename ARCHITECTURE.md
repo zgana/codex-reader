@@ -27,6 +27,8 @@ Recognized shell calls show commands and their output before a single Raw fold c
 
 Direct patch calls and standalone literal `apply_patch` calls within `exec` show unified diffs using only the patch text. File paths and hunk anchors come from the rollout. Pygments highlights code fragments in Jinja, and the result appears above the Raw fold. A live result leaves the diff and Raw fold in place.
 
+Read structured `CommandExecution` and `FileChange` completions when the rollout includes them. They provide the recorded shell output and exit status or the file changes and result. An exact ID match updates the original tool entry. A completion with its own ID appears in its recorded turn, including when it arrives after that turn ends. In paginated history, interpreted `exec` results are available in a Script preview fold alongside the original script and its response. Older rollouts keep the script-based views.
+
 Messages render pipe tables and strikethrough alongside standard Markdown. Copy a message to get its source Markdown, including line breaks and code indentation. Bare HTTP and HTTPS URLs become links, and web links open in a new tab. Local file references show the path on hover and offer a separate copy action. Relative paths use the working directory recorded for the turn or session.
 
 Appearance (System, Light, or Dark) and theme palette (Default, Catppuccin, or Gruvbox) are independent. The page restores both from browser storage for the current origin before rendering the transcript. CSS applies the palette to existing content and live updates, and System follows the browser's color preference.

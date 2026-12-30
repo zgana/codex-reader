@@ -138,17 +138,50 @@
     updateReadingCursor();
   }
 
+  function updateToolParts(current, incoming) {
+    // Match the named sections so a completion can add details without closing
+    // the user's folds or rebuilding an unchanged diff.
+    const key = (part) => part.className || part.tagName;
+    const previous = new Map(Array.from(current.children, (part) => [key(part), part]));
+    let before = null;
+    for (const part of Array.from(incoming.children).reverse()) {
+      const existing = previous.get(key(part));
+      previous.delete(key(part));
+      if (!existing) {
+        current.insertBefore(part, before);
+        before = part;
+      } else if (part.matches(".tool-raw, .tool-script")) {
+        updateToolParts(existing, part);
+        before = existing;
+      } else {
+        if (part.classList.contains("tool-commands")) {
+          const folds = existing.querySelectorAll(".tool-command");
+          part.querySelectorAll(".tool-command").forEach((fold, index) => {
+            const oldFold = folds[index];
+            if (oldFold?.firstElementChild.isEqualNode(fold.firstElementChild)) {
+              fold.open = oldFold.open;
+            }
+          });
+        }
+        if (existing.isEqualNode(part)) {
+          before = existing;
+        } else if (part.tagName === "SUMMARY") {
+          existing.replaceChildren(...part.childNodes);
+          before = existing;
+        } else {
+          existing.replaceWith(part);
+          before = part;
+        }
+      }
+    }
+    previous.forEach((part) => part.remove());
+  }
+
   function applyEntry({turn_id, entry_id, html}) {
     fragment.innerHTML = html;
     const existing = document.getElementById(entry_id);
     if (existing) {
-      const output = fragment.content.querySelector(".tool-output");
-      if (output && !existing.querySelector(".tool-output")) {
-        const raw = existing.querySelector(":scope > .tool-raw");
-        const result = fragment.content.querySelector(".tool-commands, .patch-result");
-        if (raw && result) raw.before(result);
-        (raw ?? existing).append(output);
-      }
+      updateToolParts(existing, fragment.content.firstElementChild);
       return;
     }
 

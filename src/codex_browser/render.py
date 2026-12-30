@@ -65,14 +65,17 @@ def _highlight_lines(lines: list[str], path: str) -> list[str]:
 
 def _patch_lines(hunk: PatchHunk, path: str, destination: str | None) -> list[tuple[str, str]]:
     """Highlight each side independently so multiline syntax follows the hunk."""
-    old = _highlight_lines([line.text for line in hunk.lines if line.marker != "+"], path)
+    old = _highlight_lines([line.text for line in hunk.lines if line.marker in (" ", "-")], path)
     new = _highlight_lines(
-        [line.text for line in hunk.lines if line.marker != "-"], destination or path
+        [line.text for line in hunk.lines if line.marker in (" ", "+")], destination or path
     )
     old_lines = iter(old)
     new_lines = iter(new)
     rows = []
     for line in hunk.lines:
+        if line.marker == "\\":
+            rows.append((line.marker, line.text))
+            continue
         before = next(old_lines) if line.marker != "+" else ""
         text = before if line.marker == "-" else next(new_lines)
         rows.append((line.marker, text))

@@ -6,6 +6,7 @@ from pathlib import Path, PurePath, PurePosixPath, PureWindowsPath
 from typing import Any
 
 from .commands import RecordedCommand, command_results, recorded_commands
+from .completions import completed_tool
 from .patches import patch_output, recorded_patch
 from .transcript import Message, ToolActivity, Turn
 
@@ -92,6 +93,9 @@ class _RolloutParser:
         self._session_cwd: PurePath | None = None
         self._turn_cwd: PurePath | None = None
         self._pending_calls: dict[str, _PendingToolCall] = {}
+        self._protocol_turns: dict[str, Turn] = {}
+        self._operations: dict[tuple[str, str], EntryChange] = {}
+        self._paginated_history = False
 
     def read_line(self, line: bytes) -> EntryChange | None:
         """Process a line and report any change to the displayed transcript."""
@@ -110,6 +114,7 @@ class _RolloutParser:
         item_type = payload.get("type")
         if record_type == "session_meta":
             self._session_cwd = _working_directory(payload.get("cwd"))
+            self._paginated_history = payload.get("history_mode") == "paginated"
             return None
         if record_type == "turn_context":
             self._turn_cwd = _working_directory(payload.get("cwd"))
@@ -117,12 +122,16 @@ class _RolloutParser:
         if record_type == "event_msg":
             if item_type == "task_started":
                 self._turn = Turn(id=f"turn-{line_number}")
+                if isinstance(turn_id := payload.get("turn_id"), str):
+                    self._protocol_turns[turn_id] = self._turn
                 self._marked_turn = True
                 self._turn_cwd = None
             elif item_type in ("task_complete", "turn_aborted"):
                 self._turn = None
                 self._marked_turn = False
                 self._turn_cwd = None
+            elif item_type == "item_completed":
+                return self._apply_completion(payload, line_number)
             return None
         if record_type != "response_item":
             return None
@@ -135,9 +144,10 @@ class _RolloutParser:
             call = pending.entry
             output = payload.get("output")
             call.output = output if isinstance(output, str) else _text_blocks(output)
-            call.command_results = command_results(pending.commands, output, call.output)
-            if call.patch_files:
-                call.patch_output = patch_output(call.name, output, call.output)
+            if call.completion_record is None:
+                call.command_results = command_results(pending.commands, output, call.output)
+                if call.patch_files:
+                    call.patch_output = patch_output(call.name, output, call.output)
             return EntryChange(pending.turn_id, call)
 
         entry = _parse_entry(
@@ -147,21 +157,72 @@ class _RolloutParser:
             return None
         if isinstance(entry, Message) and entry.role == "user" and not self._marked_turn:
             self._turn = None
-        if self._turn is None:
-            self._turn = Turn(id=f"turn-{line_number}")
-        if not self._turn.entries:
-            self.turns.append(self._turn)
-        self._turn.entries.append(entry)
         if isinstance(entry, ToolActivity):
-            entry.patch_files = recorded_patch(entry.name, entry.arguments)
-            commands = recorded_commands(entry.name, entry.arguments)
-            if len(commands) == 1:
-                entry.command_label = commands[0].command
-            elif commands:
-                entry.command_label = f"{len(commands)} commands"
-            if isinstance(call_id, str):
-                self._pending_calls[call_id] = _PendingToolCall(self._turn.id, entry, commands)
-        return EntryChange(self._turn.id, entry)
+            return self._start_tool(entry, call_id, line_number)
+        return self._append_entry(entry, line_number)
+
+    def _start_tool(self, entry: ToolActivity, call_id: object, line_number: int) -> EntryChange:
+        key = (call_id, entry.name) if isinstance(call_id, str) else None
+        known = self._operations.get(key) if key else None
+        if known:
+            assert isinstance(known.entry, ToolActivity)
+            known.entry.arguments = entry.arguments
+            assert isinstance(call_id, str)
+            self._pending_calls[call_id] = _PendingToolCall(known.turn_id, known.entry, ())
+            return known
+
+        entry.patch_files = recorded_patch(entry.name, entry.arguments)
+        commands = recorded_commands(entry.name, entry.arguments)
+        if len(commands) == 1:
+            entry.command_label = commands[0].command
+        elif commands:
+            entry.command_label = f"{len(commands)} commands"
+        entry.script_preview = (
+            self._paginated_history and entry.name == "exec" and bool(commands or entry.patch_files)
+        )
+        change = self._append_entry(entry, line_number)
+        if isinstance(call_id, str):
+            self._pending_calls[call_id] = _PendingToolCall(change.turn_id, entry, commands)
+            if key and entry.name in ("exec_command", "apply_patch"):
+                self._operations[key] = change
+        return change
+
+    def _apply_completion(self, payload: dict[str, Any], line_number: int) -> EntryChange | None:
+        """Join an exact tool ID, or leave the operation at turn level."""
+        if not (parsed := completed_tool(payload.get("item"), f"entry-{line_number}")):
+            return None
+        tool_id, completion = parsed
+        key = (tool_id, completion.name)
+        if known := self._operations.get(key):
+            entry = known.entry
+            assert isinstance(entry, ToolActivity)
+            if entry.completion_record == completion.completion_record:
+                return None
+            entry.completion_record = completion.completion_record
+            entry.command_label = completion.command_label
+            entry.command_results = completion.command_results
+            entry.patch_files = completion.patch_files or entry.patch_files
+            entry.patch_output = completion.patch_output
+            entry.patch_status = completion.patch_status
+            return known
+
+        turn_id = payload.get("turn_id")
+        turn = self._protocol_turns.get(turn_id) if isinstance(turn_id, str) else None
+        change = self._append_entry(completion, line_number, turn)
+        self._operations[key] = change
+        return change
+
+    def _append_entry(
+        self, entry: Message | ToolActivity, line_number: int, turn: Turn | None = None
+    ) -> EntryChange:
+        if turn is None:
+            if self._turn is None:
+                self._turn = Turn(id=f"turn-{line_number}")
+            turn = self._turn
+        if not turn.entries:
+            self.turns.append(turn)
+        turn.entries.append(entry)
+        return EntryChange(turn.id, entry)
 
 
 def _decode_record(path: Path, line_number: int, line: bytes) -> dict[str, Any] | None:

@@ -20,7 +20,7 @@ class CommandResult:
     """Show a recorded shell command with the output that belongs to it."""
 
     command: str
-    output: str
+    output: str | None
     status: str | None = None
 
 
@@ -28,7 +28,7 @@ class CommandResult:
 class PatchLine:
     """Keep a recorded change marker and the exact code that follows it."""
 
-    marker: Literal[" ", "+", "-"]
+    marker: Literal[" ", "+", "-", "\\"]
     text: str
 
 
@@ -43,12 +43,13 @@ class PatchHunk:
 
 @dataclass(frozen=True)
 class FilePatch:
-    """Show the changes the tool proposed for one file."""
+    """Show the proposed or recorded changes for one file."""
 
     operation: Literal["Add", "Update", "Delete", "Move"]
     path: str
     hunks: tuple[PatchHunk, ...] = ()
     destination: str | None = None
+    raw_diff: str | None = None
 
 
 @dataclass
@@ -63,6 +64,9 @@ class ToolActivity:
     command_results: tuple[CommandResult, ...] = ()
     patch_files: tuple[FilePatch, ...] = ()
     patch_output: str | None = None
+    patch_status: str | None = None
+    completion_record: str | None = None
+    script_preview: bool = False
 
 
 @dataclass

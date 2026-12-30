@@ -1,4 +1,5 @@
-  {% set change_kind = {"+": "added", "-": "removed", " ": "context"} %}
+  {% set change_kind = {"+": "added", "-": "removed", " ": "context", "\\": "note"} %}
+  {% if entry.patch_files %}
   <div class="patch-files">
     {% for file in entry.patch_files %}
     <section class="patch-file">
@@ -20,10 +21,13 @@
           {% endfor %}
         </div>
       </div>
+      {% elif file.raw_diff %}
+      <pre class="patch-fallback"><code>{{ file.raw_diff }}</code></pre>
       {% endif %}
     </section>
     {% endfor %}
   </div>
+  {% endif %}
   {% if entry.patch_output is not none %}
   <div class="patch-result">
     <h2 class="role">Result</h2>

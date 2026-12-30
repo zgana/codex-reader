@@ -47,6 +47,52 @@ def patch_output(name: str, raw_output: object, output: str) -> str:
     return output if output.strip() else "No output"
 
 
+def completed_files(changes: object) -> tuple[FilePatch, ...]:
+    """Translate recorded file changes, including the tool's numbered unified hunks."""
+    if not isinstance(changes, dict):
+        return ()
+    files = []
+    for path, change in changes.items():
+        if not isinstance(path, str) or not isinstance(change, dict):
+            continue
+        match change.get("type"):
+            case "add" | "delete":
+                added = change["type"] == "add"
+                content = change.get("content")
+                hunks = ()
+                if isinstance(content, str) and content:
+                    lines = tuple(
+                        PatchLine("+" if added else "-", line)
+                        for line in content.removesuffix("\n").split("\n")
+                    )
+                    hunks = (PatchHunk(None, lines),)
+                files.append(FilePatch("Add" if added else "Delete", path, hunks))
+            case "update":
+                destination = change.get("move_path")
+                destination = destination if isinstance(destination, str) and destination else None
+                diff = change.get("unified_diff")
+                hunks = ()
+                if isinstance(diff, str) and diff:
+                    lines = diff.removesuffix("\n").split("\n")
+                    if (
+                        len(lines) >= 2
+                        and lines[0].startswith("--- ")
+                        and lines[1].startswith("+++ ")
+                    ):
+                        lines = lines[2:]
+                    hunks = _update_hunks(lines, unified=True)
+                files.append(
+                    FilePatch(
+                        "Move" if destination else "Update",
+                        path,
+                        hunks,
+                        destination,
+                        diff if not hunks and isinstance(diff, str) and diff else None,
+                    )
+                )
+    return tuple(files)
+
+
 def _parse_patch(source: str) -> tuple[FilePatch, ...]:
     """Parse the recorded patch as written, without looking up file contents."""
     lines = source.strip().replace("\r\n", "\n").split("\n")
@@ -104,7 +150,7 @@ def _file_patch(operation: str, path: str, body: list[str]) -> FilePatch | None:
     return FilePatch("Move" if destination else "Update", path, hunks, destination)
 
 
-def _update_hunks(body: list[str]) -> tuple[PatchHunk, ...]:
+def _update_hunks(body: list[str], *, unified: bool = False) -> tuple[PatchHunk, ...]:
     hunks = []
     lines: list[PatchLine] = []
     anchor = None
@@ -118,7 +164,9 @@ def _update_hunks(body: list[str]) -> tuple[PatchHunk, ...]:
             anchor = line
             lines = []
             at_end = False
-        elif line == _EOF and lines and not at_end:
+        elif unified and line == r"\ No newline at end of file" and lines:
+            lines.append(PatchLine("\\", line[1:]))
+        elif not unified and line == _EOF and lines and not at_end:
             at_end = True
         elif line == "" and (at_end or (anchor is None and not lines)):
             continue

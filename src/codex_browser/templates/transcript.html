@@ -198,15 +198,16 @@
     }
     .tool-commands { margin-block-start: 0.5rem; }
     .tool-commands > :last-child, .tool-command > :last-child,
-    .tool-raw > :last-child, .tool-raw .tool-output > :last-child { margin-block-end: 0; }
+    .tool-script > :last-child,
+    .tool-raw > :last-child > :last-child { margin-block-end: 0; }
     .tool-command-status { margin-inline-start: 0.5rem; font-size: 0.875rem; font-weight: normal; }
-    .tool-raw {
+    .tool-raw, .tool-script {
       margin: 0.75rem 0 0;
       padding: 0;
       background: transparent;
     }
-    .tool-raw > summary { font-size: 0.875rem; }
-    .tool-command[open] > summary, .tool-raw[open] > summary { margin-block-end: 0.5rem; }
+    .tool-raw > summary, .tool-script > summary { font-size: 0.875rem; }
+    :is(.tool-command, .tool-raw, .tool-script)[open] > summary { margin-block-end: 0.5rem; }
     .patch-files {
       display: grid;
       grid-template-columns: minmax(0, 1fr);
@@ -274,6 +275,8 @@
       --patch-marker: var(--patch-removed);
       background: color-mix(in srgb, var(--patch-removed) 13%, var(--page));
     }
+    .patch-line.note { font-style: italic; }
+    .patch-fallback { margin: 0; }
     .patch-lines [class^="syntax-k"], .patch-lines .syntax-ow, .patch-lines .syntax-nd {
       color: light-dark(#673f9b, #d5b7ff);
     }
