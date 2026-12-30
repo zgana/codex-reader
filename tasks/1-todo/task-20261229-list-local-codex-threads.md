@@ -1,6 +1,6 @@
 # List local Codex threads
 
-Find available threads through the reader's local session discovery and gather the metadata agreed in the picker design. Use the same title lookup as [Show the chat title](task-20261229-show-the-chat-title.md) so the list and transcript agree on a thread's name.
+Find available threads through the reader's local session discovery and gather the metadata agreed in the picker design. Use the same title lookup as [Show the chat title](../3-done/task-20261229-show-the-chat-title.md) so the list and transcript agree on a thread's name.
 
 ## Done when
 

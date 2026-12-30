@@ -16,6 +16,8 @@ from .markdown import message_markdown
 from .settings import SETTING_OPTIONS
 from .transcript import Message, PatchHunk, ToolActivity, Turn
 
+DEFAULT_TRANSCRIPT_TITLE = "Codex transcript"
+
 _patch_formatter = HtmlFormatter(nowrap=True, classprefix="syntax-")
 
 
@@ -100,6 +102,7 @@ _environment.tests["message"] = lambda entry: isinstance(entry, Message)
 def render_transcript(
     turns: Sequence[Turn],
     *,
+    title: str = DEFAULT_TRANSCRIPT_TITLE,
     updates_url: str | None = None,
     cursor: int = 0,
     saved_settings: dict[str, str | None] | None = None,
@@ -109,6 +112,7 @@ def render_transcript(
     """Render a read-only HTML page with one element per transcript entry."""
     return _environment.get_template("transcript.html").render(
         turns=turns,
+        title=title,
         updates_url=updates_url,
         cursor=cursor,
         setting_options=SETTING_OPTIONS,

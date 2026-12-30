@@ -50,5 +50,10 @@ def find_latest_rollout() -> Path:
 
 def _sessions_directory() -> Path:
     """Locate the sessions directory for the configured Codex home."""
+    return codex_home_directory() / "sessions"
+
+
+def codex_home_directory() -> Path:
+    """Locate the Codex home used for sessions and their metadata."""
     codex_home = os.environ.get("CODEX_HOME")
-    return (Path(codex_home) if codex_home else Path.home() / ".codex") / "sessions"
+    return Path(codex_home) if codex_home else Path.home() / ".codex"

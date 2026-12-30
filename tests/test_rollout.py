@@ -70,6 +70,17 @@ class ParseRolloutTests(TestCase):
 
 
 class RolloutReaderTests(TestCase):
+    def test_keeps_the_thread_id_from_the_rollout_header(self) -> None:
+        with TemporaryDirectory() as directory:
+            path = Path(directory) / "renamed-copy.jsonl"
+            path.write_bytes(
+                b'{"type":"session_meta","payload":{"id":"own-thread"}}\n'
+                b'{"type":"session_meta","payload":{"id":"other-thread"}}\n'
+            )
+            reader = RolloutReader(path)
+            reader.read_appended()
+            self.assertEqual(reader.thread_id, "own-thread")
+
     def test_uses_each_turn_workdir_and_falls_back_to_session_workdir(self) -> None:
         lines = FIXTURE.read_bytes().splitlines(keepends=True)
         session = b'{"type":"session_meta","payload":{"cwd":"/workspace"}}\n'

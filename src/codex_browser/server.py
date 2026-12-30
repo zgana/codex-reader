@@ -5,6 +5,7 @@ from collections.abc import Awaitable, Callable
 from pathlib import Path
 from socket import socket
 from threading import Lock
+from time import monotonic
 from typing import Annotated
 from uuid import uuid4
 
@@ -13,11 +14,13 @@ from fastapi import FastAPI, HTTPException, Query
 from fastapi.responses import HTMLResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 
-from .render import render_entry, render_transcript
+from .render import DEFAULT_TRANSCRIPT_TITLE, render_entry, render_transcript
 from .rollout import RolloutReader
 from .settings import SettingsStore, is_supported_setting, state_directory
+from .thread_names import ThreadNames
 
 _NO_CACHE = {"Cache-Control": "no-store"}
+_TITLE_CHECK_INTERVAL = 5.0
 
 
 class ReaderServer(uvicorn.Server):
@@ -38,10 +41,22 @@ class ReaderServer(uvicorn.Server):
 class _OpenTranscript:
     """Keep a rollout's reader and change log consistent across requests."""
 
-    def __init__(self, path: Path) -> None:
+    def __init__(self, path: Path, thread_names: ThreadNames) -> None:
         self.reader = RolloutReader(path)
         self.reader.read_appended()
         self.lock = Lock()
+        self._thread_names = thread_names
+        self._title = DEFAULT_TRANSCRIPT_TITLE
+        self._next_title_check = float("-inf")
+
+    def current_title(self) -> str:
+        """Check for a title change at most once per interval across open tabs."""
+        now = monotonic()
+        thread_id = self.reader.thread_id
+        if thread_id is not None and now >= self._next_title_check:
+            self._title = self._thread_names.find(thread_id) or DEFAULT_TRANSCRIPT_TITLE
+            self._next_title_check = now + _TITLE_CHECK_INTERVAL
+        return self._title
 
 
 class TranscriptRegistry:
@@ -52,7 +67,7 @@ class TranscriptRegistry:
         self._transcripts: dict[str, _OpenTranscript] = {}
         self._lock = Lock()
 
-    def open_rollout(self, rollout_path: Path) -> str:
+    def open_rollout(self, rollout_path: Path, *, thread_names: ThreadNames | None = None) -> str:
         """Open a rollout and return its ID for page and update URLs.
 
         Read before registering so open failures reach the caller. Read outside
@@ -65,7 +80,7 @@ class TranscriptRegistry:
         if existing_id is not None:
             return existing_id
 
-        transcript = _OpenTranscript(path)
+        transcript = _OpenTranscript(path, thread_names or ThreadNames.from_environment())
         with self._lock:
             transcript_id = self._ids_by_path.setdefault(path, uuid4().hex)
             self._transcripts.setdefault(transcript_id, transcript)
@@ -118,6 +133,7 @@ def create_app(
             url = app.url_path_for("transcript_updates", transcript_id=transcript_id)
             page = render_transcript(
                 reader.turns,
+                title=transcript.current_title(),
                 updates_url=url,
                 cursor=len(reader.changes),
                 saved_settings=saved_settings,
@@ -167,6 +183,9 @@ def create_app(
                 for entry_id, change in changes.items()
             ]
             cursor = len(reader.changes)
-        return JSONResponse({"cursor": cursor, "entries": updates}, headers=_NO_CACHE)
+            title = transcript.current_title()
+        return JSONResponse(
+            {"cursor": cursor, "entries": updates, "title": title}, headers=_NO_CACHE
+        )
 
     return app

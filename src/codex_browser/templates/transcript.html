@@ -11,7 +11,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Codex transcript</title>
+  <title>{{ title }}</title>
   <script>
     // Restore reader preferences before the transcript paints.
     (() => {
@@ -109,7 +109,12 @@
     }
     :root[data-width="wide"] main { max-inline-size: 72rem; }
     :root[data-width="full"] main { max-inline-size: none; }
-    .reader-header h1 { font-size: 1.5rem; margin: 0 0 0.75rem; }
+    .reader-header h1 {
+      font-size: 1.5rem;
+      margin: 0 0 0.75rem;
+      padding-inline-end: 3rem;
+      overflow-wrap: anywhere;
+    }
     #reader-settings, #keyboard-reference {
       box-sizing: border-box;
       inline-size: min(16rem, calc(100% - 2rem));
@@ -427,7 +432,7 @@
     <form method="dialog"><button autofocus>Close</button></form>
   </dialog>
   <main>
-    <header class="reader-header"><h1>Codex transcript</h1></header>
+    <header class="reader-header"><h1 id="transcript-title">{{ title }}</h1></header>
     {% set newest_first = saved_settings.get("order") == "newest" %}
     <div id="transcript" data-order="{{ 'newest' if newest_first else 'oldest' }}"{% if updates_url %} data-updates-url="{{ updates_url }}" data-cursor="{{ cursor }}"{% endif %}>
       {% for turn in (turns | reverse if newest_first else turns) %}

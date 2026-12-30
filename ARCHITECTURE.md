@@ -17,6 +17,8 @@ Read the selected rollout as append-only JSONL. Track the read position and reta
 
 Each open transcript owns its read position and parsed state. The page and its update endpoint identify the transcript explicitly, and a tab follows that transcript for its lifetime. A shared server indexes open transcripts by resolved rollout path. Opening the same file again reuses its reader and URL, and opening another file gives it its own reader and URL. A future session picker can use the same open operation.
 
+Resolve the conversation name using the thread ID in the rollout header and the launcher's local Codex metadata. Read the SQLite name for paginated threads and use the session index for older histories or unavailable database metadata. The browser heading and tab use the same name, with “Codex transcript” as the default. The open transcript shares title checks across tabs and checks about every five seconds while a tab is polling.
+
 ## Browser updates and reading behavior
 
 Serve the conversation on first load. Then poll roughly once a second for changes since the last update. Append new entries and patch individual entries that have changed. Keep existing DOM nodes in place wherever possible so updates preserve reading position, expanded tool details, and text selection.

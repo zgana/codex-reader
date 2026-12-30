@@ -16,6 +16,7 @@ from typing import BinaryIO
 
 from .server import ReaderServer, TranscriptRegistry, create_app
 from .settings import state_directory
+from .thread_names import ThreadNames
 
 _START_TIMEOUT = 10
 _REQUEST_TIMEOUT = 30
@@ -38,7 +39,16 @@ def open_background(rollout_path: Path) -> str:
             if connection is None:
                 connection = _start_daemon(control_path, lock)
             with connection:
-                response = _request(connection, {"command": "open", "path": str(path)})
+                thread_names = ThreadNames.from_environment()
+                response = _request(
+                    connection,
+                    {
+                        "command": "open",
+                        "path": str(path),
+                        "index_path": str(thread_names.index_path),
+                        "database_path": str(thread_names.database_path),
+                    },
+                )
     except OSError as error:
         raise DaemonError(f"Could not contact the background reader: {error}") from error
     url = response.get("url")
@@ -152,7 +162,7 @@ async def _handle_control(
     writer: asyncio.StreamWriter,
     *,
     server: ReaderServer,
-    open_url: Callable[[Path], str],
+    open_url: Callable[[Path, ThreadNames | None], str],
 ) -> None:
     """Answer one control command, leaving file reads off the HTTP event loop."""
     try:
@@ -168,7 +178,14 @@ async def _handle_control(
                 path = Path(request["path"])
                 if not path.is_absolute():
                     raise ValueError("The rollout path must be absolute.")
-                response = {"url": await asyncio.to_thread(open_url, path)}
+                thread_names = None
+                if "index_path" in request or "database_path" in request:
+                    index_path = Path(request["index_path"])
+                    database_path = Path(request["database_path"])
+                    if not (index_path.is_absolute() and database_path.is_absolute()):
+                        raise ValueError("The Codex metadata paths must be absolute.")
+                    thread_names = ThreadNames(index_path, database_path)
+                response = {"url": await asyncio.to_thread(open_url, path, thread_names)}
             else:
                 raise ValueError("Unknown background reader command.")
         except (KeyError, OSError, TypeError, ValueError) as error:
@@ -191,8 +208,8 @@ async def _run_daemon(control_path: Path, startup_lock: BinaryIO) -> None:
     async def on_ready(base_url: str) -> None:
         nonlocal control
 
-        def open_url(path: Path) -> str:
-            transcript_id = transcripts.open_rollout(path)
+        def open_url(path: Path, thread_names: ThreadNames | None) -> str:
+            transcript_id = transcripts.open_rollout(path, thread_names=thread_names)
             page = app.url_path_for("transcript_page", transcript_id=transcript_id)
             return f"{base_url}{page}"
 

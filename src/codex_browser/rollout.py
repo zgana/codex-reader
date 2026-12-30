@@ -61,6 +61,11 @@ class RolloutReader:
         """Expose the current transcript, which the reader updates in place."""
         return self._parser.turns
 
+    @property
+    def thread_id(self) -> str | None:
+        """Identify the thread even if the rollout file was moved or renamed."""
+        return self._parser.thread_id
+
     def read_appended(self) -> None:
         """Apply newly finished records, reading from the last byte seen."""
         with self._path.open("rb") as source:
@@ -86,6 +91,7 @@ class _RolloutParser:
 
     def __init__(self, path: Path) -> None:
         self.turns: list[Turn] = []
+        self.thread_id: str | None = None
         self._path = path
         self._line_number = 0
         self._turn: Turn | None = None
@@ -113,6 +119,8 @@ class _RolloutParser:
         record_type = record.get("type")
         item_type = payload.get("type")
         if record_type == "session_meta":
+            if self.thread_id is None and isinstance(thread_id := payload.get("id"), str):
+                self.thread_id = thread_id.strip() or None
             self._session_cwd = _working_directory(payload.get("cwd"))
             self._paginated_history = payload.get("history_mode") == "paginated"
             return None

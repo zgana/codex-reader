@@ -12,6 +12,12 @@ FIXTURE = Path(__file__).parent / "fixtures" / "saved-rollout.jsonl"
 
 
 class RenderTranscriptTests(TestCase):
+    def test_uses_the_escaped_transcript_title_in_the_heading_and_tab(self) -> None:
+        page = render_transcript([], title="One <two> & three")
+        self.assertIn("<title>One &lt;two&gt; &amp; three</title>", page)
+        self.assertIn('<h1 id="transcript-title">One &lt;two&gt; &amp; three</h1>', page)
+        self.assertIn("<title>Codex transcript</title>", render_transcript([]))
+
     def test_newest_first_reverses_messages_and_tool_calls(self) -> None:
         turns = parse_rollout(FIXTURE)
         page = render_transcript(turns, saved_settings={"order": "newest"})
