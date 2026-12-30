@@ -97,6 +97,24 @@ class RenderTranscriptTests(TestCase):
         self.assertNotIn("<img", body)
         self.assertEqual(body.count('href="'), 2)
 
+    def test_links_bare_http_urls_outside_code_and_existing_links(self) -> None:
+        markdown = (
+            "See https://example.com/a(b), then (http://example.org/docs). "
+            "[https://label.example](https://destination.example) `https://code.example` "
+            "example.net www.example.net name@example.net ftp://example.net //example.net\n\n"
+            "```\nhttps://block.example\n```"
+        )
+        fragment = render_entry(Message("entry-1", "assistant", markdown))
+        body = fragment.partition('<div class="message">')[2]
+        self.assertIn('rel="noopener">https://example.com/a(b)</a>,', body)
+        self.assertIn('rel="noopener">http://example.org/docs</a>).', body)
+        self.assertIn('href="https://destination.example"', body)
+        self.assertIn(">https://label.example</a>", body)
+        self.assertIn("<code>https://code.example</code>", body)
+        self.assertIn("<pre><code>https://block.example\n</code></pre>", body)
+        self.assertEqual(body.count('target="_blank"'), 3)
+        self.assertEqual(body.count('href="'), 3)
+
     def test_file_reference_label_is_inert_and_copies_the_resolved_path(self) -> None:
         markdown = "See [**report**](<docs/A B.md:12:3>)."
         entry = Message("entry-1", "assistant", markdown, PurePosixPath("/workspace"))

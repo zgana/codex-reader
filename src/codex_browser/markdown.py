@@ -101,6 +101,12 @@ def _configure_links(state: StateCore) -> None:
                 token.meta["copy_path"] = path
 
 
-message_markdown = _MessageMarkdown("commonmark", {"html": False}, renderer_cls=_MessageRenderer)
-message_markdown.enable(["table", "strikethrough"])
-message_markdown.core.ruler.after("inline", "transcript_links", _configure_links)
+message_markdown = _MessageMarkdown(
+    "commonmark", {"html": False, "linkify": True}, renderer_cls=_MessageRenderer
+)
+message_markdown.enable(["table", "strikethrough", "linkify"])
+assert message_markdown.linkify is not None
+message_markdown.linkify.set({"fuzzy_link": False, "fuzzy_email": False})
+for schema in ("ftp:", "mailto:", "//"):
+    message_markdown.linkify.add(schema, None)
+message_markdown.core.ruler.after("linkify", "transcript_links", _configure_links)
