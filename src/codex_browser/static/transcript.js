@@ -38,10 +38,6 @@
     copyStatusTimer = window.setTimeout(() => { copyStatus.textContent = ""; }, 2500);
   }
 
-  transcript.addEventListener("click", (event) => {
-    copyFromButton(event.target.closest("button[data-copy-message], button[data-copy-path]"));
-  });
-
   const page = document.scrollingElement;
   let selectedMessage = null;
   let turnCursor = null;
@@ -117,6 +113,24 @@
     selectedMessage = message ?? null;
     selectedMessage?.classList.add("reading-cursor");
   }
+
+  transcript.addEventListener("click", (event) => {
+    const target = event.target;
+    const copyButton = target.closest("button[data-copy-message], button[data-copy-path]");
+    if (copyButton) {
+      copyFromButton(copyButton);
+      return;
+    }
+    if (event.defaultPrevented || event.shiftKey || event.ctrlKey || event.metaKey || event.altKey ||
+        target.closest("a, button, summary, .file-reference") ||
+        window.getSelection()?.isCollapsed === false) return;
+
+    const message = target.closest(".turn > article");
+    if (message) {
+      turnCursor = null;
+      selectMessage(message);
+    }
+  });
 
   function updateReadingCursor() {
     if (window.scrollY !== lastScrollY) {
