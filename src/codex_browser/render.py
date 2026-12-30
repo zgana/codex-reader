@@ -27,7 +27,12 @@ def _tool_preview(arguments: str) -> str:
             description = None
         if isinstance(description, str) and description.strip():
             preview = description
-    preview = " ".join(preview.split())
+    return _short_preview(preview)
+
+
+def _short_preview(text: str) -> str:
+    """Keep summary labels on one line of text without changing the detail view."""
+    preview = " ".join(text.split())
     return preview if len(preview) <= 140 else preview[:139].rstrip() + "…"
 
 
@@ -44,6 +49,7 @@ _environment = Environment(
 )
 _environment.filters["markdown"] = _render_markdown
 _environment.filters["tool_preview"] = _tool_preview
+_environment.filters["short_preview"] = _short_preview
 _environment.filters["entry_runs"] = _entry_runs
 _environment.tests["message"] = lambda entry: isinstance(entry, Message)
 

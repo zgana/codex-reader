@@ -16,6 +16,15 @@ class Message:
 
 
 @dataclass
+class CommandResult:
+    """Show a recorded shell command with the output that belongs to it."""
+
+    command: str
+    output: str
+    status: str | None = None
+
+
+@dataclass
 class ToolActivity:
     """A tool call whose result can be attached when it arrives."""
 
@@ -23,6 +32,8 @@ class ToolActivity:
     name: str
     arguments: str
     output: str | None = None
+    command_label: str | None = None
+    command_results: tuple[CommandResult, ...] = ()
 
 
 @dataclass

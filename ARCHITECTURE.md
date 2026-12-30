@@ -21,7 +21,9 @@ Each open transcript owns its read position and parsed state. The page and its u
 
 Serve the conversation on first load. Then poll roughly once a second for changes since the last update. Append new entries and patch individual entries that have changed. Keep existing DOM nodes in place wherever possible so updates preserve reading position, expanded tool details, and text selection.
 
-Follow new messages when the reader is already at the bottom. When the reader scrolls up, preserve their place and offer a way to jump to the latest message. Keep user prompts and assistant replies easy to scan in long conversations and narrow windows. Make tool activity available in expandable sections.
+A newly opened transcript starts at the top. Follow new messages when the reader is already at the bottom. When the reader is reading earlier messages, preserve their place and offer a way to jump to the latest message. Keep user prompts and assistant replies easy to scan in long conversations and narrow windows. Make tool activity available in expandable sections.
+
+Recognized shell calls show commands with their own output. For `exec` batches, the parser keeps the original output block boundaries and checks that the script prints one block per command in call order. It keeps unrecognized calls together with their raw arguments and output. Live results fill in the existing tool entry.
 
 Messages render pipe tables and strikethrough alongside standard Markdown. Copy a message to get its source Markdown, including line breaks and code indentation. Bare HTTP and HTTPS URLs become links, and web links open in a new tab. Local file references show the path on hover and offer a separate copy action. Relative paths use the working directory recorded for the turn or session.
 

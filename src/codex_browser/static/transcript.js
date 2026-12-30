@@ -204,6 +204,7 @@
   window.addEventListener("scroll", updateJumpButton, {passive: true});
   window.addEventListener("resize", updateJumpButton);
   transcript.addEventListener("toggle", updateJumpButton, true);
-  jumpToLatest();
+  updateJumpButton();
+  updateReadingCursor();
   window.setTimeout(poll, 1000);
 })();

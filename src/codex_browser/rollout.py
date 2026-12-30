@@ -5,6 +5,7 @@ from dataclasses import dataclass
 from pathlib import Path, PurePath, PurePosixPath, PureWindowsPath
 from typing import Any
 
+from .commands import RecordedCommand, command_results, recorded_commands
 from .transcript import Message, ToolActivity, Turn
 
 
@@ -28,6 +29,15 @@ class EntryChange:
 
     turn_id: str
     entry: Message | ToolActivity
+
+
+@dataclass(frozen=True)
+class _PendingToolCall:
+    """Keep the original entry and its command print order until the result arrives."""
+
+    turn_id: str
+    entry: ToolActivity
+    commands: tuple[RecordedCommand, ...]
 
 
 class RolloutReader:
@@ -80,7 +90,7 @@ class _RolloutParser:
         self._marked_turn = False
         self._session_cwd: PurePath | None = None
         self._turn_cwd: PurePath | None = None
-        self._pending_calls: dict[str, tuple[str, ToolActivity]] = {}
+        self._pending_calls: dict[str, _PendingToolCall] = {}
 
     def read_line(self, line: bytes) -> EntryChange | None:
         """Process a line and report any change to the displayed transcript."""
@@ -121,10 +131,11 @@ class _RolloutParser:
             pending = self._pending_calls.pop(call_id, None) if isinstance(call_id, str) else None
             if pending is None:
                 return None
-            turn_id, call = pending
+            call = pending.entry
             output = payload.get("output")
             call.output = output if isinstance(output, str) else _text_blocks(output)
-            return EntryChange(turn_id, call)
+            call.command_results = command_results(pending.commands, output, call.output)
+            return EntryChange(pending.turn_id, call)
 
         entry = _parse_entry(
             payload, entry_id=f"entry-{line_number}", cwd=self._turn_cwd or self._session_cwd
@@ -138,8 +149,14 @@ class _RolloutParser:
         if not self._turn.entries:
             self.turns.append(self._turn)
         self._turn.entries.append(entry)
-        if isinstance(entry, ToolActivity) and isinstance(call_id, str):
-            self._pending_calls[call_id] = (self._turn.id, entry)
+        if isinstance(entry, ToolActivity):
+            commands = recorded_commands(entry.name, entry.arguments)
+            if len(commands) == 1:
+                entry.command_label = commands[0].command
+            elif commands:
+                entry.command_label = f"{len(commands)} commands"
+            if isinstance(call_id, str):
+                self._pending_calls[call_id] = _PendingToolCall(self._turn.id, entry, commands)
         return EntryChange(self._turn.id, entry)
 
 

@@ -12,5 +12,5 @@ Review how easy it is to scan collapsed tool calls in a busy transcript.
 4. [Handle web links and file references](../3-done/task-20261229-handle-web-links-and-file-references.md)
 5. [Choose a reader theme](../3-done/task-20261229-choose-a-reader-theme.md)
 6. [Navigate the transcript with the keyboard](../3-done/task-20261229-navigate-the-transcript-with-the-keyboard.md)
-7. [Show individual commands and their output](task-20261229-show-individual-commands-and-their-output.md)
+7. [Show individual commands and their output](../3-done/task-20261229-show-individual-commands-and-their-output.md)
 8. [Render patch calls as diffs](task-20261229-render-patch-calls-as-diffs.md)
