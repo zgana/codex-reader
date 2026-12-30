@@ -39,6 +39,16 @@ codex-reader --file /path/to/rollout.jsonl
 
 These commands run in the foreground by default. Keep the terminal open while you read and press Ctrl-C to stop it. Add `--background` to use the shared server or `--no-open` to open the printed URL yourself.
 
+## Read with the keyboard
+
+- `j` and `k` move to the next and previous message.
+- `n` and `p` jump to the start of the next and previous turn.
+- `u` and `d` scroll up and down by two-thirds of the viewport.
+- `g` jumps to the beginning, and `G` jumps to the latest activity and resumes following.
+- `c` copies the outlined message as source Markdown.
+
+An outline marks the current message as you read.
+
 ## Update
 
 Stop the shared server if it’s running, then update the installed tool from GitHub.

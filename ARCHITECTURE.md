@@ -27,7 +27,11 @@ Messages render pipe tables and strikethrough alongside standard Markdown. Copy 
 
 Appearance (System, Light, or Dark) and theme palette (Default, Catppuccin, or Gruvbox) are independent. The page restores both from browser storage for the current origin before rendering the transcript. CSS applies the palette to existing content and live updates, and System follows the browser's color preference.
 
-Use the live reader before settling the design of search and Vim-style navigation. Try `j` and `k` for messages, `n` and `p` for turns, and `u` and `d` for scrolling. Keep shortcuts out of the way while the reader is typing or using a picker.
+Keyboard navigation uses the rendered transcript. `j` and `k` move between messages, `n` and `p` jump to turn starts, and `u` and `d` scroll by two-thirds of the viewport. An outline marks the current message while any part of it is visible. Tool-only stretches use the viewport as the reading position, and the cursor leaves keyboard focus in place.
+
+`g` and `G` jump to the beginning and end of the transcript and select the first or last visible message there. `c` copies the selected message's source Markdown using the same action as its Copy button.
+
+Use the live reader before settling the design of search.
 
 ## Installation and launch
 
