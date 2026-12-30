@@ -24,8 +24,14 @@
 </article>
 {% else %}
 <details class="tool-call" id="{{ entry.id }}">
+  {% if entry.patch_files %}
+  {% set preview = (entry.patch_files[0].path | short_preview) if entry.patch_files | length == 1 else (entry.patch_files | length) ~ " files" %}
+  <summary>apply_patch<span class="tool-preview"> · {{ preview }}</span></summary>
+  {% include "patch.html" %}
+  {% else %}
   {% set preview = (entry.command_label | short_preview) if entry.command_label else (entry.arguments | tool_preview) %}
   <summary>{{ entry.name }}{% if preview %}<span class="tool-preview"> · {{ preview }}</span>{% endif %}</summary>
+  {% endif %}
   {% if entry.command_results %}
   <div class="tool-commands">
     {% if entry.command_results | length == 1 %}
@@ -40,7 +46,7 @@
     {% endif %}
   </div>
   {% endif %}
-  {% if entry.command_label %}
+  {% if entry.command_label or entry.patch_files %}
   <details class="tool-raw">
     <summary>Raw</summary>
     {{ raw_call() }}

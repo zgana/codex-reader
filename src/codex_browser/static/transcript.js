@@ -145,8 +145,8 @@
       const output = fragment.content.querySelector(".tool-output");
       if (output && !existing.querySelector(".tool-output")) {
         const raw = existing.querySelector(":scope > .tool-raw");
-        const commands = fragment.content.querySelector(".tool-commands");
-        if (raw && commands) raw.before(commands);
+        const result = fragment.content.querySelector(".tool-commands, .patch-result");
+        if (raw && result) raw.before(result);
         (raw ?? existing).append(output);
       }
       return;

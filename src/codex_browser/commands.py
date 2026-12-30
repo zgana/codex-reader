@@ -5,13 +5,19 @@ import re
 from dataclasses import dataclass
 from typing import Any, Literal, TypeGuard
 
+from .exec_script import (
+    EXEC_OUTPUT,
+    JS_STRING,
+    JS_TEMPLATE,
+    decode_js_string,
+    exec_source,
+    output_blocks,
+)
 from .transcript import CommandResult
 
 _IDENTIFIER = r"[A-Za-z_$][A-Za-z0-9_$]*"
-_STRING = r'"(?:[^"\\\r\n]|\\[^\r\n])*"'
-_TEMPLATE = r"`(?:[^`\\$]|\$(?!\{)|\\[^\r\n])*`"
-_KEY = rf"(?:{_IDENTIFIER}|{_STRING})"
-_VALUE = rf"(?:{_STRING}|{_TEMPLATE}|-?\d+(?:\.\d+)?|true|false|null)"
+_KEY = rf"(?:{_IDENTIFIER}|{JS_STRING})"
+_VALUE = rf"(?:{JS_STRING}|{JS_TEMPLATE}|-?\d+(?:\.\d+)?|true|false|null)"
 _OPTION = rf"{_KEY}\s*:\s*{_VALUE}"
 _TOOL_CALL = (
     rf"tools\.exec_command\s*\(\s*\{{\s*"
@@ -33,8 +39,6 @@ _PARALLEL = (
     ),
     re.compile(rf"for\s*\(\s*const\s+(?P<value>{_IDENTIFIER})\s+of\s+{_PROMISE}\s*\){_PRINT}"),
 )
-_EXEC_HEADER = re.compile(r"Script completed\nWall time \d+(?:\.\d+)? seconds\nOutput:\n")
-_TEMPLATE_ESCAPE = re.compile(r'\\[^\r\n]|["\x00-\x1f]')
 _SURROGATE = re.compile(r"[\ud800-\udfff]")
 
 
@@ -60,9 +64,7 @@ def recorded_commands(name: str, arguments: str) -> tuple[RecordedCommand, ...]:
     if name != "exec":
         return ()
 
-    source = arguments.strip()
-    if source.startswith("// @exec:"):
-        source = source.partition("\n")[2].lstrip()
+    source = exec_source(arguments)
 
     for pattern in _PARALLEL:
         if match := pattern.fullmatch(source):
@@ -105,19 +107,8 @@ def _command_option(options: str) -> str | None:
     ]
     if len(commands) != 1:
         return None
-    literal = commands[0]
-    if literal.startswith("`"):
-        body = literal[1:-1].replace("\r\n", "\n").replace("\r", "\n")
-        literal = '"' + _TEMPLATE_ESCAPE.sub(_template_escape_as_json, body) + '"'
-    value = _read_json(literal)
+    value = decode_js_string(commands[0])
     return value if _has_command(value) else None
-
-
-def _template_escape_as_json(match: re.Match[str]) -> str:
-    value = match[0]
-    if value in (r"\`", r"\$"):
-        return value[1:]
-    return value if value.startswith("\\") else json.dumps(value)[1:-1]
 
 
 def _has_command(value: object) -> TypeGuard[str]:
@@ -130,12 +121,15 @@ def command_results(
     """Pair complete result blocks, falling back for missing or unexpected blocks."""
     if not commands:
         return ()
-    blocks = _output_blocks(raw_output)
+    blocks = output_blocks(raw_output)
     if commands[0].format == "direct":
         if isinstance(raw_output, str) or blocks:
             return (CommandResult(commands[0].command, output),)
         return ()
-    if len(blocks) != len(commands) + 1 or not _EXEC_HEADER.fullmatch(blocks[0]):
+    if len(blocks) != len(commands) + 1:
+        return ()
+    header = EXEC_OUTPUT.fullmatch(blocks[0])
+    if header is None or header["status"] != "completed":
         return ()
 
     results = []
@@ -147,20 +141,6 @@ def command_results(
         else:
             return ()
     return tuple(results)
-
-
-def _output_blocks(output: object) -> list[str]:
-    """Keep result boundaries and reject formats that would lose a block."""
-    if not isinstance(output, list):
-        return []
-    texts = []
-    for block in output:
-        if not isinstance(block, dict) or block.get("type") not in ("input_text", "output_text"):
-            return []
-        if not isinstance(text := block.get("text"), str):
-            return []
-        texts.append(text)
-    return texts
 
 
 def _exec_result(call: RecordedCommand, block: str) -> CommandResult | None:

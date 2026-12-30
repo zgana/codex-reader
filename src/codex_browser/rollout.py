@@ -6,6 +6,7 @@ from pathlib import Path, PurePath, PurePosixPath, PureWindowsPath
 from typing import Any
 
 from .commands import RecordedCommand, command_results, recorded_commands
+from .patches import patch_output, recorded_patch
 from .transcript import Message, ToolActivity, Turn
 
 
@@ -135,6 +136,8 @@ class _RolloutParser:
             output = payload.get("output")
             call.output = output if isinstance(output, str) else _text_blocks(output)
             call.command_results = command_results(pending.commands, output, call.output)
+            if call.patch_files:
+                call.patch_output = patch_output(call.name, output, call.output)
             return EntryChange(pending.turn_id, call)
 
         entry = _parse_entry(
@@ -150,6 +153,7 @@ class _RolloutParser:
             self.turns.append(self._turn)
         self._turn.entries.append(entry)
         if isinstance(entry, ToolActivity):
+            entry.patch_files = recorded_patch(entry.name, entry.arguments)
             commands = recorded_commands(entry.name, entry.arguments)
             if len(commands) == 1:
                 entry.command_label = commands[0].command

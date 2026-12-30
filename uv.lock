@@ -51,6 +51,7 @@ dependencies = [
     { name = "jinja2" },
     { name = "markdown-it-py", extra = ["linkify"] },
     { name = "markupsafe" },
+    { name = "pygments" },
     { name = "typer" },
     { name = "uvicorn" },
 ]
@@ -66,6 +67,7 @@ requires-dist = [
     { name = "jinja2", specifier = ">=3.1.6" },
     { name = "markdown-it-py", extras = ["linkify"], specifier = ">=4.4.0" },
     { name = "markupsafe", specifier = ">=3.0.4" },
+    { name = "pygments", specifier = ">=2.21.1" },
     { name = "typer", specifier = ">=0.30.3" },
     { name = "uvicorn", specifier = ">=0.58.0" },
 ]

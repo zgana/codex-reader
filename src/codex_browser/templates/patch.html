@@ -1,0 +1,32 @@
+  {% set change_kind = {"+": "added", "-": "removed", " ": "context"} %}
+  <div class="patch-files">
+    {% for file in entry.patch_files %}
+    <section class="patch-file">
+      <h2 class="patch-file-heading">
+        <span class="patch-operation">{{ file.operation }}</span>
+        <code>{{ file.path }}{% if file.destination %} → {{ file.destination }}{% endif %}</code>
+      </h2>
+      {% if file.hunks %}
+      <div class="patch-scroll" tabindex="0" role="group" aria-label="Diff for {{ file.destination or file.path }}">
+        <div class="patch-hunks">
+          {% for hunk in file.hunks %}
+          {% if hunk.anchor %}<div class="patch-anchor">{{ hunk.anchor }}</div>{% endif %}
+          <pre class="patch-lines"><code>
+            {%- for marker, line in hunk | patch_lines(file.path, file.destination) -%}
+            <span class="patch-line {{ change_kind[marker] }}"><span class="patch-marker">{{ marker }}</span>{{ line }}</span>
+            {%- endfor -%}
+          </code></pre>
+          {% if hunk.end_of_file %}<div class="patch-anchor">End of file</div>{% endif %}
+          {% endfor %}
+        </div>
+      </div>
+      {% endif %}
+    </section>
+    {% endfor %}
+  </div>
+  {% if entry.patch_output is not none %}
+  <div class="patch-result">
+    <h2 class="role">Result</h2>
+    <pre><code>{{ entry.patch_output }}</code></pre>
+  </div>
+  {% endif %}

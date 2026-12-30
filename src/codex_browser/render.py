@@ -7,9 +7,15 @@ from pathlib import PurePath
 
 from jinja2 import Environment, PackageLoader, select_autoescape
 from markupsafe import Markup
+from pygments import format as format_tokens
+from pygments.formatters import HtmlFormatter
+from pygments.lexers import get_lexer_for_filename
+from pygments.util import ClassNotFound
 
 from .markdown import message_markdown
-from .transcript import Message, ToolActivity, Turn
+from .transcript import Message, PatchHunk, ToolActivity, Turn
+
+_patch_formatter = HtmlFormatter(nowrap=True, classprefix="syntax-")
 
 
 def _render_markdown(text: str, cwd: PurePath | None = None) -> Markup:
@@ -41,6 +47,38 @@ def _entry_runs(entries: Sequence[Message | ToolActivity]) -> list[list[Message 
     return [list(run) for _, run in groupby(entries, key=lambda entry: isinstance(entry, Message))]
 
 
+def _highlight_lines(lines: list[str], path: str) -> list[str]:
+    """Highlight a fragment while leaving the template to escape plain text."""
+    if lines:
+        try:
+            lexer = get_lexer_for_filename(path, stripnl=False)
+        except ClassNotFound:
+            return lines
+        source = "\n".join(lines) + "\n"
+        tokens = list(lexer.get_tokens(source))
+        if "".join(text for _, text in tokens) == source:
+            html = format_tokens(tokens, _patch_formatter).split("\n")[:-1]
+            if len(html) == len(lines):
+                return [Markup(line) for line in html]
+    return lines
+
+
+def _patch_lines(hunk: PatchHunk, path: str, destination: str | None) -> list[tuple[str, str]]:
+    """Highlight each side independently so multiline syntax follows the hunk."""
+    old = _highlight_lines([line.text for line in hunk.lines if line.marker != "+"], path)
+    new = _highlight_lines(
+        [line.text for line in hunk.lines if line.marker != "-"], destination or path
+    )
+    old_lines = iter(old)
+    new_lines = iter(new)
+    rows = []
+    for line in hunk.lines:
+        before = next(old_lines) if line.marker != "+" else ""
+        text = before if line.marker == "-" else next(new_lines)
+        rows.append((line.marker, text))
+    return rows
+
+
 _environment = Environment(
     loader=PackageLoader("codex_browser"),
     autoescape=select_autoescape(),
@@ -51,6 +89,7 @@ _environment.filters["markdown"] = _render_markdown
 _environment.filters["tool_preview"] = _tool_preview
 _environment.filters["short_preview"] = _short_preview
 _environment.filters["entry_runs"] = _entry_runs
+_environment.filters["patch_lines"] = _patch_lines
 _environment.tests["message"] = lambda entry: isinstance(entry, Message)
 
 

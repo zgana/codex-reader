@@ -24,6 +24,33 @@ class CommandResult:
     status: str | None = None
 
 
+@dataclass(frozen=True)
+class PatchLine:
+    """Keep a recorded change marker and the exact code that follows it."""
+
+    marker: Literal[" ", "+", "-"]
+    text: str
+
+
+@dataclass(frozen=True)
+class PatchHunk:
+    """Show recorded lines together with their optional context anchor."""
+
+    anchor: str | None
+    lines: tuple[PatchLine, ...]
+    end_of_file: bool = False
+
+
+@dataclass(frozen=True)
+class FilePatch:
+    """Show the changes the tool proposed for one file."""
+
+    operation: Literal["Add", "Update", "Delete", "Move"]
+    path: str
+    hunks: tuple[PatchHunk, ...] = ()
+    destination: str | None = None
+
+
 @dataclass
 class ToolActivity:
     """A tool call whose result can be attached when it arrives."""
@@ -34,6 +61,8 @@ class ToolActivity:
     output: str | None = None
     command_label: str | None = None
     command_results: tuple[CommandResult, ...] = ()
+    patch_files: tuple[FilePatch, ...] = ()
+    patch_output: str | None = None
 
 
 @dataclass
