@@ -47,17 +47,17 @@ Guardian reviews are hidden by default. Check **Show guardian reviews** to inclu
 
 ## Read with the keyboard
 
-- `j` and `k` move to the next and previous message.
+- `j` and `k` move to the next and previous message or code fence.
 - `n` jumps to the next newer turn with user input. `p` jumps to the next older one.
 - `u` and `d` scroll up and down by two-thirds of the viewport.
 - `g` jumps to the top and `G` jumps to the bottom in either sort order.
 - `o` sets the transcript to oldest first. `O` sets it to oldest last.
-- `c` copies the outlined message as source Markdown.
+- `c` copies an outlined message as source Markdown or an outlined fence as plain code.
 - `t` opens the thread picker.
 - `;` opens Settings.
 - `?` opens the keyboard reference, also available in Settings.
 
-An outline marks the current message as you read.
+An outline marks the current message or fence. Click either one to select it. In oldest-first order, `j` visits a message and then its fences in the order they appear. In newest-first order, `j` visits the last fence first and the message last, so it can move upward within the message.
 
 Settings can show the whole transcript newest first, including messages and tool calls within each turn. Use **Jump to latest** to go to the newest entry and resume following.
 

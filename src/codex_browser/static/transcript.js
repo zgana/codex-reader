@@ -25,13 +25,10 @@
     shortcutOpener?.focus({preventScroll: true});
   });
 
-  async function copyFromButton(button) {
-    if (!button) return;
-
-    const path = button.dataset.copyPath;
+  async function copyText(text, successMessage) {
     try {
-      await navigator.clipboard.writeText(path ?? JSON.parse(button.dataset.copyMessage));
-      copyStatus.textContent = path === undefined ? "Message copied" : "Path copied";
+      await navigator.clipboard.writeText(text);
+      copyStatus.textContent = successMessage;
     } catch {
       copyStatus.textContent = "Could not copy to clipboard";
     }
@@ -39,13 +36,31 @@
     copyStatusTimer = window.setTimeout(() => { copyStatus.textContent = ""; }, 2500);
   }
 
+  function copyFromButton(button) {
+    if (!button) return;
+    const {copyPath, copyMessage} = button.dataset;
+    if (copyPath !== undefined) copyText(copyPath, "Path copied");
+    else copyText(JSON.parse(copyMessage), "Message copied");
+  }
+
   const page = document.scrollingElement;
-  let selectedMessage = null;
+  const messageSelector = ".turn > article";
+  const fenceSelector = "pre:has(> code[data-code-fence])";
+  let selectedTarget = null;
   let lastScrollY = window.scrollY;
   let scrollDirection = 1;
 
   function messages() {
-    return Array.from(transcript.querySelectorAll(".turn > article"));
+    return Array.from(transcript.querySelectorAll(messageSelector));
+  }
+
+  function readingStops() {
+    const newest = newestFirst();
+    return messages().flatMap((message) => {
+      const stops = [message, ...message.querySelectorAll(fenceSelector)];
+      // Reverse the stops within each message without reordering its contents.
+      return newest ? stops.reverse() : stops;
+    });
   }
 
   function isVisible(entry) {
@@ -54,8 +69,8 @@
   }
 
   function readingAnchor() {
-    if (selectedMessage && isVisible(selectedMessage)) return selectedMessage;
-    return Array.from(transcript.querySelectorAll(".turn > article, .tool-call")).find(isVisible) ??
+    if (selectedTarget && isVisible(selectedTarget)) return selectedTarget;
+    return Array.from(transcript.querySelectorAll(`${messageSelector}, .tool-call`)).find(isVisible) ??
       Array.from(transcript.children).find(isVisible);
   }
 
@@ -108,10 +123,10 @@
     updateReadingCursor();
   });
 
-  function selectMessage(message) {
-    selectedMessage?.classList.remove("reading-cursor");
-    selectedMessage = message ?? null;
-    selectedMessage?.classList.add("reading-cursor");
+  function selectTarget(target) {
+    selectedTarget?.classList.remove("reading-cursor");
+    selectedTarget = target ?? null;
+    selectedTarget?.classList.add("reading-cursor");
   }
 
   transcript.addEventListener("click", (event) => {
@@ -125,8 +140,8 @@
         target.closest("a, button, summary, .file-reference") ||
         window.getSelection()?.isCollapsed === false) return;
 
-    const message = target.closest(".turn > article");
-    if (message) selectMessage(message);
+    const message = target.closest(messageSelector);
+    if (message) selectTarget(target.closest(fenceSelector) ?? message);
   });
 
   function updateReadingCursor() {
@@ -134,16 +149,15 @@
       scrollDirection = window.scrollY > lastScrollY ? 1 : -1;
       lastScrollY = window.scrollY;
     }
-    if (selectedMessage && isVisible(selectedMessage)) return;
+    if (selectedTarget && isVisible(selectedTarget)) return;
     const entries = messages();
-    selectMessage(scrollDirection > 0 ? entries.find(isVisible) : entries.findLast(isVisible));
+    selectTarget(scrollDirection > 0 ? entries.find(isVisible) : entries.findLast(isVisible));
   }
 
-  function jumpMessage(direction) {
-    const entries = messages();
+  function jumpTarget(entries, current, direction) {
     let target;
-    if (selectedMessage) {
-      target = entries[entries.indexOf(selectedMessage) + direction];
+    if (current) {
+      target = entries[entries.indexOf(current) + direction];
     } else if (direction > 0) {
       target = entries.find((entry) => entry.getBoundingClientRect().top >= page.clientHeight);
     } else {
@@ -152,7 +166,7 @@
     if (!target) return;
     const {top, bottom} = target.getBoundingClientRect();
     if (top < 0 || bottom > page.clientHeight) window.scrollBy(0, top);
-    selectMessage(target);
+    selectTarget(target);
   }
 
   function jumpTurn(chronologicalDirection) {
@@ -160,14 +174,14 @@
     const newest = newestFirst();
     const step = newest ? -chronologicalDirection : chronologicalDirection;
     // In a stretch of tool activity, use the middle of the viewport to locate the turn.
-    const current = selectedMessage?.parentElement ??
+    const current = selectedTarget?.closest(".turn") ??
       turns.findLast((turn) => turn.getBoundingClientRect().top <= page.clientHeight / 2);
     for (let index = turns.indexOf(current) + step; turns[index]; index += step) {
       const prompts = turns[index].querySelectorAll(":scope > article.user");
       const prompt = prompts.item(newest ? prompts.length - 1 : 0);
       if (!prompt) continue;
       prompt.scrollIntoView({block: newest ? "end" : "start", inline: "nearest"});
-      selectMessage(prompt);
+      selectTarget(prompt);
       return;
     }
   }
@@ -211,20 +225,24 @@
     event.preventDefault();
     updateReadingCursor();
     if (key === "j" || key === "k") {
-      jumpMessage(key === "j" ? 1 : -1);
+      jumpTarget(readingStops(), selectedTarget, key === "j" ? 1 : -1);
     } else if (key === "n" || key === "p") {
       jumpTurn(key === "n" ? 1 : -1);
     } else if (key === "u" || key === "d") {
       const direction = key === "d" ? 1 : -1;
       const before = window.scrollY;
       window.scrollBy(0, direction * page.clientHeight * 2 / 3);
-      if (window.scrollY === before) jumpMessage(direction);
+      if (window.scrollY === before) {
+        jumpTarget(messages(), selectedTarget?.closest(messageSelector), direction);
+      }
     } else if (key === "g" || key === "G") {
       window.scrollTo(0, key === "g" ? 0 : page.scrollHeight);
       const entries = messages();
-      selectMessage(key === "g" ? entries.find(isVisible) : entries.findLast(isVisible));
+      selectTarget(key === "g" ? entries.find(isVisible) : entries.findLast(isVisible));
+    } else if (selectedTarget?.matches(fenceSelector)) {
+      copyText(selectedTarget.firstElementChild.textContent, "Code copied");
     } else {
-      copyFromButton(selectedMessage?.querySelector("button[data-copy-message]"));
+      copyFromButton(selectedTarget?.querySelector("button[data-copy-message]"));
     }
     updateReadingCursor();
   });

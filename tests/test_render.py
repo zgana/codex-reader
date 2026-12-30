@@ -111,22 +111,29 @@ class RenderTranscriptTests(TestCase):
                 for entry in entries:
                     fragment = render_entry(entry)
                     self.assertIn(fragment.strip(), page)
-                    code = fragment.split(f'<pre><code class="language-{language}">')[1].split(
-                        "</code></pre>"
-                    )[0]
+                    start = f'<pre><code data-code-fence="" class="language-{language}">'
+                    code = fragment.split(start)[1].split("</code></pre>")[0]
                     self.assertIn(f'class="{token_class}"', code)
                     self.assertEqual(unescape(re.sub(r"</?span\b[^>]*>", "", code)), source)
 
     def test_fence_highlighting_preserves_plain_code_and_unfinished_fences(self) -> None:
-        markdown = "```\n<a>&\n```\n\n```unknown-language\n<a>&\n```\n\n```py\nreturn"
+        markdown = (
+            "Inline `code`\n\n    indented code\n\n"
+            "~~~\n<a>&\n~~~\n\n```unknown-language\n<a>&\n```\n\n```py\nreturn"
+        )
         fragment = render_entry(Message("entry-1", "assistant", markdown))
 
-        self.assertIn("<pre><code>&lt;a&gt;&amp;\n</code></pre>", fragment)
+        self.assertIn("Inline <code>code</code>", fragment)
+        self.assertIn("<pre><code>indented code\n</code></pre>", fragment)
+        self.assertIn('<pre><code data-code-fence="">&lt;a&gt;&amp;\n</code></pre>', fragment)
         self.assertIn(
-            '<pre><code class="language-unknown-language">&lt;a&gt;&amp;\n</code></pre>', fragment
+            '<pre><code data-code-fence="" class="language-unknown-language">&lt;a&gt;&amp;\n'
+            "</code></pre>",
+            fragment,
         )
         self.assertIn(
-            '<pre><code class="language-py"><span class="syntax-k">return</span></code></pre>',
+            '<pre><code data-code-fence="" class="language-py">'
+            '<span class="syntax-k">return</span></code></pre>',
             fragment,
         )
 
@@ -163,7 +170,7 @@ class RenderTranscriptTests(TestCase):
         self.assertIn('href="https://destination.example"', body)
         self.assertIn(">https://label.example</a>", body)
         self.assertIn("<code>https://code.example</code>", body)
-        self.assertIn("<pre><code>https://block.example\n</code></pre>", body)
+        self.assertIn('<pre><code data-code-fence="">https://block.example\n</code></pre>', body)
         self.assertEqual(body.count('target="_blank"'), 3)
         self.assertEqual(body.count('href="'), 3)
 

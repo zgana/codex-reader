@@ -222,11 +222,11 @@
       padding-block: 1.25rem;
     }
     article, details { margin-block-end: 1rem; }
-    article.reading-cursor {
+    .reading-cursor {
       outline: 1px solid color-mix(in srgb, var(--text) 35%, var(--page));
       outline-offset: 0.35rem;
-      border-radius: 0.5rem;
     }
+    article.reading-cursor { border-radius: 0.5rem; }
     .user, details {
       background: color-mix(in srgb, var(--text) 6%, var(--page));
       border-radius: 0.5rem;
@@ -524,12 +524,12 @@
   <dialog id="keyboard-reference" aria-labelledby="keyboard-reference-title">
     <h2 id="keyboard-reference-title">Keyboard shortcuts</h2>
     <dl>
-      <dt><kbd>j</kbd> / <kbd>k</kbd></dt><dd>Next / previous message</dd>
+      <dt><kbd>j</kbd> / <kbd>k</kbd></dt><dd>Next / previous message or code fence</dd>
       <dt><kbd>n</kbd> / <kbd>p</kbd></dt><dd>Jump to the user input in the next newer / older turn</dd>
       <dt><kbd>u</kbd> / <kbd>d</kbd></dt><dd>Scroll up / down two-thirds of the window, then step through messages at the page edge</dd>
       <dt><kbd>g</kbd> / <kbd>G</kbd></dt><dd>Top / bottom of the transcript</dd>
       <dt><kbd>o</kbd> / <kbd>O</kbd></dt><dd>Oldest first / oldest last</dd>
-      <dt><kbd>c</kbd></dt><dd>Copy the outlined message</dd>
+      <dt><kbd>c</kbd></dt><dd>Copy the outlined message or fenced code</dd>
       {% if threads_url %}
       <dt><kbd>t</kbd></dt><dd>Open the thread picker</dd>
       {% endif %}

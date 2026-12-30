@@ -37,6 +37,11 @@ def _highlight_fence(source: str, language: str, _attributes: str) -> str:
 
 
 class _MessageRenderer(RendererHTML):
+    def fence(self, tokens, idx, options, env):
+        """Mark fenced code for the browser's reading cursor and clipboard action."""
+        tokens[idx].attrSet("data-code-fence", "")
+        return super().fence(tokens, idx, options, env)
+
     def table_open(self, tokens, idx, options, env):
         return '<div class="table-scroll">' + self.renderToken(tokens, idx, options, env)
 
