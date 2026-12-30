@@ -15,9 +15,11 @@ Resolve the source at launch. Use one of `--thread`, `--file`, or `--latest` to 
 
 Read the selected rollout as append-only JSONL. Track the read position and retain an incomplete trailing line until it is finished. An unfamiliar record should leave the current view readable and allow subsequent records to arrive. Translate recognized records into a reading model of turns, messages, and tool activity. The parser owns knowledge of the rollout format. Rendering uses the reading model and stable entry IDs.
 
-Each open transcript owns its read position and parsed state. The page and its update endpoint identify the transcript explicitly, and a tab follows that transcript for its lifetime. A shared server indexes open transcripts by resolved rollout path. Opening the same file again reuses its reader and URL, and opening another file gives it its own reader and URL. A future session picker can use the same open operation.
+Each open transcript owns its read position and parsed state. The page and its update endpoint identify the transcript explicitly. A shared server indexes open transcripts by resolved rollout path. Opening the same file again reuses its reader and URL, and opening another file gives it its own reader and URL.
 
 Resolve the conversation name using the thread ID in the rollout header and the launcher's local Codex metadata. Read the SQLite name for paginated threads and use the session index for older histories or unavailable database metadata. The browser heading and tab use the same name, with “Codex transcript” as the default. The open transcript shares title checks across tabs and checks about every five seconds while a tab is polling.
+
+Build the thread list on request from the open transcript's Codex sessions directory. Read the session headers for thread IDs and starting working directories, resolve titles in bulk using the same precedence as the transcript, and order rows by rollout modification time like `--latest`. Selecting a row opens its rollout through the same transcript registry. The list and open routes serve the browser independently of how the picker is presented.
 
 ## Browser updates and reading behavior
 
@@ -35,9 +37,11 @@ Messages render pipe tables and strikethrough alongside standard Markdown. Copy 
 
 The hamburger button in the upper-right corner opens a settings popup over the page. Appearance (System, Light, or Dark) and theme palette (Default, Catppuccin, or Gruvbox) are independent. Foreground and background launches share `settings.sqlite3` in the per-user application state directory. The reader applies supported values before the transcript paints, fills missing values from current defaults, and shows a notice for saved values it skipped. Updates preserve other keys, including ones from newer versions. The reader imports valid browser preferences when the current origin can read them and the setting is absent from the shared store. CSS applies the palette to existing content and live updates, and System follows the browser's color preference.
 
+The Threads button and `t` open a dialog with a flat list in recent activity order. Filter by title or working-directory path. Guardian reviews are identified from the rollout's source metadata and hidden by default, with a checkbox to include them. Rows show title, path, and last activity, with an identifier for untitled threads and repeated titles. Selecting a thread navigates the current tab to its transcript URL. Browser link gestures can open another tab.
+
 Keyboard navigation uses the rendered transcript. `j` and `k` move between messages. `n` and `p` jump to the opening user message of the next or previous turn with user input. `u` and `d` scroll by two-thirds of the viewport and step between messages when already at the page edge in that direction. An outline marks the current message while any part of it is visible. Click a message to move the outline and start keyboard navigation from there. Links, buttons, and text selection keep their usual behavior. Tool-only stretches use the viewport as the reading position, and the cursor leaves keyboard focus in place.
 
-`g` and `G` jump to the top and bottom of the transcript in either sort order and select the first or last visible message there. `c` copies the selected message's source Markdown using the same action as its Copy button. `?` opens the same keyboard reference as the Keyboard shortcuts button in Settings.
+`g` and `G` jump to the top and bottom of the transcript in either sort order and select the first or last visible message there. `o` and `O` set the saved transcript order to oldest first and oldest last, respectively. `c` copies the selected message's source Markdown using the same action as its Copy button. `?` opens the same keyboard reference as the Keyboard shortcuts button in Settings.
 
 Use the live reader before settling the design of search.
 
@@ -71,7 +75,7 @@ The first background launch starts a detached server for the local user. Later l
 
 ## Decisions to revisit
 
-- Add session browsing when there is a clear workflow for choosing and switching between conversations.
+- Revisit the thread picker's placement and directory organization after using it across projects.
 - Revisit polling if updates feel slow in use. Server-sent events can deliver changes sooner after a rollout write. If we need token-level deltas or support for another Codex storage backend, evaluate App Server as a transcript source. These decisions affect different layers and can be made independently. [Codex App Server item deltas](https://learn.chatgpt.com/docs/app-server#item-deltas)
 
 ## Prior art

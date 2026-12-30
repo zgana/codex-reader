@@ -108,6 +108,7 @@ def render_transcript(
     saved_settings: dict[str, str | None] | None = None,
     settings_notice: str | None = None,
     settings_url: str | None = None,
+    threads_url: str | None = None,
 ) -> str:
     """Render a read-only HTML page with one element per transcript entry."""
     return _environment.get_template("transcript.html").render(
@@ -119,6 +120,7 @@ def render_transcript(
         saved_settings=saved_settings or {},
         settings_notice=settings_notice,
         settings_url=settings_url,
+        threads_url=threads_url,
     )
 
 

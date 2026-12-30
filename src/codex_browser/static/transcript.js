@@ -6,6 +6,7 @@
   const width = document.getElementById("reader-width");
   const settings = document.getElementById("reader-settings");
   const settingsToggle = document.querySelector('[popovertarget="reader-settings"]');
+  const threadsButton = document.getElementById("show-thread-picker");
   const shortcutButton = document.getElementById("show-keyboard-reference");
   const shortcutDialog = document.getElementById("keyboard-reference");
   let copyStatusTimer;
@@ -171,7 +172,7 @@
 
   document.addEventListener("keydown", (event) => {
     const {key} = event;
-    if (shortcutDialog.open || event.defaultPrevented || event.isComposing ||
+    if (document.querySelector("dialog[open]") || event.defaultPrevented || event.isComposing ||
         event.ctrlKey || event.metaKey ||
         event.altKey || event.target.isContentEditable ||
         event.target.closest?.("input, textarea, select")) return;
@@ -188,7 +189,21 @@
       }
       return;
     }
-    if (event.shiftKey && key !== "G") return;
+    if (event.shiftKey && key !== "G" && key !== "O") return;
+    if (key === "t" && threadsButton) {
+      event.preventDefault();
+      threadsButton.click();
+      return;
+    }
+    if (key === "o" || key === "O") {
+      event.preventDefault();
+      const value = key === "o" ? "oldest" : "newest";
+      if (order.value !== value) {
+        order.value = value;
+        order.dispatchEvent(new Event("change", {bubbles: true}));
+      }
+      return;
+    }
 
     if (!["j", "k", "n", "p", "u", "d", "g", "G", "c"].includes(key)) return;
     event.preventDefault();

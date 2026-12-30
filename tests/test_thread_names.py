@@ -53,6 +53,22 @@ class ThreadNamesTests(TestCase):
             configured = ThreadNames.from_environment()
             self.assertEqual(configured.database_path, self.home / "local-state" / "state_5.sqlite")
 
+    def test_batch_lookup_preserves_the_title_precedence_per_thread(self) -> None:
+        for thread_id in ("modern", "cleared", "legacy", "index-only"):
+            self.append_index(thread_id, f"Indexed {thread_id}")
+        self.write_thread("modern", "paginated", "Current name")
+        self.write_thread("cleared", "paginated", None)
+        self.write_thread("legacy", "legacy", "Prompt-derived title")
+
+        self.assertEqual(
+            self.names.find_many(["legacy", "cleared", "modern", "index-only", "missing"]),
+            {
+                "legacy": "Indexed legacy",
+                "modern": "Current name",
+                "index-only": "Indexed index-only",
+            },
+        )
+
     def append_index(self, thread_id: str, name: str) -> None:
         record = json.dumps({"id": thread_id, "thread_name": name})
         with self.names.index_path.open("a", encoding="utf-8") as index:

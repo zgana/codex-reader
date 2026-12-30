@@ -2,10 +2,27 @@ from pathlib import Path, PurePosixPath
 from tempfile import TemporaryDirectory
 from unittest import TestCase
 
-from codex_browser.rollout import RolloutReader, parse_rollout
+from codex_browser.rollout import RolloutReader, SessionMetadata, parse_rollout
 from codex_browser.transcript import Message, ToolActivity, Turn
 
 FIXTURE = Path(__file__).parent / "fixtures" / "saved-rollout.jsonl"
+
+
+class SessionMetadataTests(TestCase):
+    def test_identifies_guardian_reviews_by_source(self) -> None:
+        self.assertTrue(
+            SessionMetadata.from_payload({"thread_source": "guardian_review"}).guardian_review
+        )
+        self.assertTrue(
+            SessionMetadata.from_payload(
+                {"source": {"subagent": {"other": "guardian"}}}
+            ).guardian_review
+        )
+        self.assertFalse(
+            SessionMetadata.from_payload(
+                {"name": "Guardian Review", "source": "cli"}
+            ).guardian_review
+        )
 
 
 class ParseRolloutTests(TestCase):

@@ -7,17 +7,20 @@ from socket import socket
 from threading import Lock
 from time import monotonic
 from typing import Annotated
+from urllib.parse import urlencode
 from uuid import uuid4
 
 import uvicorn
-from fastapi import FastAPI, HTTPException, Query
-from fastapi.responses import HTMLResponse, JSONResponse, Response
+from fastapi import FastAPI, HTTPException, Query, Request
+from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse, Response
 from fastapi.staticfiles import StaticFiles
 
+from .discovery import resolve_session_rollout
 from .render import DEFAULT_TRANSCRIPT_TITLE, render_entry, render_transcript
 from .rollout import RolloutReader
 from .settings import SettingsStore, is_supported_setting, state_directory
 from .thread_names import ThreadNames
+from .threads import list_threads
 
 _NO_CACHE = {"Cache-Control": "no-store"}
 _TITLE_CHECK_INTERVAL = 5.0
@@ -45,7 +48,8 @@ class _OpenTranscript:
         self.reader = RolloutReader(path)
         self.reader.read_appended()
         self.lock = Lock()
-        self._thread_names = thread_names
+        self.thread_names = thread_names
+        self.sessions = thread_names.index_path.with_name("sessions")
         self._title = DEFAULT_TRANSCRIPT_TITLE
         self._next_title_check = float("-inf")
 
@@ -54,7 +58,7 @@ class _OpenTranscript:
         now = monotonic()
         thread_id = self.reader.thread_id
         if thread_id is not None and now >= self._next_title_check:
-            self._title = self._thread_names.find(thread_id) or DEFAULT_TRANSCRIPT_TITLE
+            self._title = self.thread_names.find(thread_id) or DEFAULT_TRANSCRIPT_TITLE
             self._next_title_check = now + _TITLE_CHECK_INTERVAL
         return self._title
 
@@ -139,6 +143,7 @@ def create_app(
                 saved_settings=saved_settings,
                 settings_notice=settings_notice,
                 settings_url=app.url_path_for("save_settings"),
+                threads_url=app.url_path_for("thread_list", transcript_id=transcript_id),
             )
         return HTMLResponse(page, headers=_NO_CACHE)
 
@@ -147,6 +152,44 @@ def create_app(
         if selected_id is None:
             raise HTTPException(status_code=404, detail="Transcript not found.")
         return transcript_page(selected_id)
+
+    @app.get("/transcripts/{transcript_id}/threads")
+    def thread_list(transcript_id: str) -> JSONResponse:
+        transcript = find_transcript(transcript_id)
+        open_url = app.url_path_for("open_thread", transcript_id=transcript_id)
+        rows = []
+        for thread in list_threads(transcript.sessions, transcript.thread_names):
+            relative = thread.path.relative_to(transcript.sessions).as_posix()
+            try:
+                query = urlencode({"rollout": relative})
+            except UnicodeEncodeError:
+                continue
+            rows.append(
+                {
+                    "title": thread.title,
+                    "cwd": str(thread.cwd) if thread.cwd is not None else None,
+                    "thread_id": thread.thread_id,
+                    "rollout": relative,
+                    "activity_ms": thread.activity_ns // 1_000_000,
+                    "guardian_review": thread.guardian_review,
+                    "url": f"{open_url}?{query}",
+                }
+            )
+        return JSONResponse({"threads": rows}, headers=_NO_CACHE)
+
+    @app.get("/transcripts/{transcript_id}/threads/open")
+    def open_thread(transcript_id: str, rollout: str, request: Request) -> Response:
+        transcript = find_transcript(transcript_id)
+        try:
+            path = resolve_session_rollout(transcript.sessions, Path(rollout))
+            opened_id = registry.open_rollout(path, thread_names=transcript.thread_names)
+        except (OSError, ValueError, RecursionError) as error:
+            raise HTTPException(status_code=404, detail="This thread is unavailable.") from error
+
+        url = str(app.url_path_for("transcript_page", transcript_id=opened_id))
+        if request.headers.get("accept") == "application/json":
+            return JSONResponse({"url": url}, headers=_NO_CACHE)
+        return RedirectResponse(url, status_code=303, headers=_NO_CACHE)
 
     @app.patch("/settings", status_code=204, response_class=Response)
     def save_settings(values: dict[str, str], missing_only: bool = False) -> None:

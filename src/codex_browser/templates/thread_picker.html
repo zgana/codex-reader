@@ -1,0 +1,18 @@
+<button type="button" id="show-thread-picker" aria-haspopup="dialog" aria-controls="thread-picker"
+        aria-keyshortcuts="T">Threads</button>
+<dialog id="thread-picker" aria-labelledby="thread-picker-heading" data-threads-url="{{ threads_url }}">
+  <div class="thread-picker-controls">
+    <header>
+      <h2 id="thread-picker-heading">Browse threads</h2>
+      <form method="dialog"><button>Close</button></form>
+    </header>
+    <input id="thread-search" type="search" aria-label="Filter by title or directory"
+           placeholder="Filter by title or directory" autocomplete="off" autofocus>
+    <label class="thread-picker-option">
+      <input id="show-guardian-reviews" type="checkbox" autocomplete="off">
+      Show guardian reviews
+    </label>
+    <p id="thread-picker-status" role="status" hidden></p>
+  </div>
+  <ul id="thread-picker-results" aria-label="Recent threads"></ul>
+</dialog>

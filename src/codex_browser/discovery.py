@@ -1,10 +1,27 @@
 """Find a local rollout by thread ID or modification time."""
 
 import os
+from collections.abc import Iterator
 from pathlib import Path
 from stat import S_ISREG
 
 _ROLLOUT_PATTERN = "rollout-*.jsonl"
+
+
+def rollout_paths(sessions: Path) -> Iterator[Path]:
+    """Find candidate rollout paths in the sessions tree."""
+    return sessions.rglob(_ROLLOUT_PATTERN)
+
+
+def resolve_session_rollout(sessions: Path, relative: Path) -> Path:
+    """Resolve a browser selection within its configured sessions directory."""
+    if relative.is_absolute() or ".." in relative.parts or not relative.match(_ROLLOUT_PATTERN):
+        raise ValueError("Invalid session rollout path.")
+    root = sessions.resolve(strict=True)
+    path = (root / relative).resolve(strict=True)
+    if not path.is_relative_to(root) or not path.is_file():
+        raise ValueError("Session rollout is unavailable.")
+    return path
 
 
 def find_rollout(thread_id: str) -> Path:
@@ -15,9 +32,7 @@ def find_rollout(thread_id: str) -> Path:
     sessions = _sessions_directory()
     suffix = f"-{thread_id}.jsonl"
     matches = sorted(
-        path
-        for path in sessions.rglob(_ROLLOUT_PATTERN)
-        if path.name.endswith(suffix) and path.is_file()
+        path for path in rollout_paths(sessions) if path.name.endswith(suffix) and path.is_file()
     )
     if not matches:
         raise ValueError(f"No rollout found for thread {thread_id!r} under {sessions}.")
@@ -33,7 +48,7 @@ def find_latest_rollout() -> Path:
     """Find the rollout edited most recently, using its path to break ties."""
     sessions = _sessions_directory()
     latest: tuple[int, Path] | None = None
-    for path in sessions.rglob(_ROLLOUT_PATTERN):
+    for path in rollout_paths(sessions):
         try:
             info = path.stat()
         except FileNotFoundError:

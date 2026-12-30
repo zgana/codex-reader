@@ -4,8 +4,10 @@ import json
 import os
 import sqlite3
 import tomllib
+from collections.abc import Iterable
 from contextlib import closing
 from dataclasses import dataclass
+from itertools import batched
 from pathlib import Path
 
 from .discovery import codex_home_directory
@@ -26,27 +28,45 @@ class ThreadNames:
         return cls(home / "session_index.jsonl", sqlite_home / "state_5.sqlite")
 
     def find(self, thread_id: str) -> str | None:
-        """Find the display name, using the index for older or unavailable state.
+        """Find the same display name used when browsing threads."""
+        return self.find_many((thread_id,)).get(thread_id)
+
+    def find_many(self, thread_ids: Iterable[str]) -> dict[str, str]:
+        """Find display names together so the session index is read at most once.
 
         A paginated thread's SQLite row is authoritative even when its name is
         empty. Older rows can have a prompt-derived title, so use the index for
         their display names.
         """
+        requested = set(thread_ids)
+        paginated = self._paginated_names(requested) if requested else {}
+        names = self._indexed_names(requested - paginated.keys())
+        names.update((thread_id, name) for thread_id, name in paginated.items() if name)
+        return names
+
+    def _paginated_names(self, thread_ids: set[str]) -> dict[str, str | None]:
+        """Read authoritative names in batches that fit SQLite's parameter limit."""
+        names = {}
         try:
             uri = self.database_path.as_uri() + "?mode=ro"
             with closing(sqlite3.connect(uri, uri=True, timeout=0.1)) as database:
-                row = database.execute(
-                    "SELECT history_mode, name FROM threads WHERE id = ?", (thread_id,)
-                ).fetchone()
+                for batch in batched(thread_ids, 900):
+                    parameters = ", ".join("?" for _ in batch)
+                    rows = database.execute(
+                        "SELECT id, name FROM threads "
+                        f"WHERE history_mode = 'paginated' AND id IN ({parameters})",
+                        batch,
+                    )
+                    names.update((thread_id, _display_name(name)) for thread_id, name in rows)
         except sqlite3.Error:
-            row = None
-        if row is not None and row[0] == "paginated":
-            return _display_name(row[1])
-        return self._indexed_name(thread_id)
+            return {}
+        return names
 
-    def _indexed_name(self, thread_id: str) -> str | None:
-        """Use the latest complete entry for the thread, including a name clear."""
-        name = None
+    def _indexed_names(self, thread_ids: set[str]) -> dict[str, str]:
+        """Use the latest complete entry per thread, including a name clear."""
+        names: dict[str, str] = {}
+        if not thread_ids:
+            return names
         try:
             with self.index_path.open("rb") as index:
                 for line in index:
@@ -58,13 +78,18 @@ class ThreadNames:
                         continue
                     if (
                         isinstance(row, dict)
-                        and row.get("id") == thread_id
+                        and isinstance(thread_id := row.get("id"), str)
+                        and thread_id in thread_ids
                         and isinstance(row.get("thread_name"), str)
                     ):
                         name = _display_name(row["thread_name"])
+                        if name is None:
+                            names.pop(thread_id, None)
+                        else:
+                            names[thread_id] = name
         except OSError:
-            return None
-        return name
+            return {}
+        return names
 
 
 def _sqlite_home(home: Path) -> Path:

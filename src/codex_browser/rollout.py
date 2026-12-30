@@ -10,6 +10,63 @@ from .completions import completed_tool
 from .patches import patch_output, recorded_patch
 from .transcript import Message, ToolActivity, Turn
 
+_MAX_HEADER_BYTES = 512 * 1024
+
+
+@dataclass(frozen=True)
+class SessionMetadata:
+    """Identify a thread, its starting working directory, and its review status."""
+
+    thread_id: str | None = None
+    cwd: PurePath | None = None
+    guardian_review: bool = False
+
+    @classmethod
+    def from_payload(cls, payload: dict[str, Any]) -> SessionMetadata:
+        """Read optional session fields in the same way for the list and reader."""
+        thread_id = (_session_text(payload.get("id")) or "").strip()
+        cwd = _session_text(payload.get("cwd"))
+        return cls(thread_id or None, _working_directory(cwd), _is_guardian_review(payload))
+
+
+def _is_guardian_review(payload: dict[str, Any]) -> bool:
+    """Recognize Guardian reviews from their recorded source metadata."""
+    if payload.get("thread_source") == "guardian_review":
+        return True
+    source = payload.get("source")
+    subagent = source.get("subagent") if isinstance(source, dict) else None
+    return isinstance(subagent, dict) and subagent.get("other") == "guardian"
+
+
+def _session_text(value: object) -> str | None:
+    """Ignore malformed metadata that cannot be passed to SQLite or the browser."""
+    if isinstance(value, str):
+        try:
+            value.encode("utf-8")
+        except UnicodeEncodeError:
+            return None
+        return value
+    return None
+
+
+def read_session_header(path: Path) -> SessionMetadata:
+    """Read the opening session metadata without scanning the transcript.
+
+    Bound the read so a large first record only affects the available metadata.
+    """
+    with path.open("rb") as source:
+        line = source.readline(_MAX_HEADER_BYTES)
+    if len(line) == _MAX_HEADER_BYTES and not line.endswith(b"\n"):
+        return SessionMetadata()
+    record = _decode_record(path, 1, line)
+    if (
+        record is not None
+        and record.get("type") == "session_meta"
+        and isinstance(payload := record.get("payload"), dict)
+    ):
+        return SessionMetadata.from_payload(payload)
+    return SessionMetadata()
+
 
 def parse_rollout(path: str | Path) -> list[Turn]:
     """Read a saved rollout in conversation order.
@@ -119,9 +176,10 @@ class _RolloutParser:
         record_type = record.get("type")
         item_type = payload.get("type")
         if record_type == "session_meta":
-            if self.thread_id is None and isinstance(thread_id := payload.get("id"), str):
-                self.thread_id = thread_id.strip() or None
-            self._session_cwd = _working_directory(payload.get("cwd"))
+            session = SessionMetadata.from_payload(payload)
+            if self.thread_id is None:
+                self.thread_id = session.thread_id
+            self._session_cwd = session.cwd
             self._paginated_history = payload.get("history_mode") == "paginated"
             return None
         if record_type == "turn_context":

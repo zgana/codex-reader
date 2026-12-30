@@ -39,13 +39,21 @@ codex-reader --file /path/to/rollout.jsonl
 
 These commands run in the foreground by default. Keep the terminal open while you read and press Ctrl-C to stop it. Add `--background` to use the shared server or `--no-open` to open the printed URL yourself.
 
+## Browse local threads
+
+Choose **Threads** in the reader to see recent local conversations. Filter by title or working-directory path. Use the arrow keys to move through matches and Enter to open one in the current tab. Escape closes the picker.
+
+Guardian reviews are hidden by default. Check **Show guardian reviews** to include them.
+
 ## Read with the keyboard
 
 - `j` and `k` move to the next and previous message.
 - `n` and `p` jump to the start of the next and previous turn.
 - `u` and `d` scroll up and down by two-thirds of the viewport.
 - `g` jumps to the top and `G` jumps to the bottom in either sort order.
+- `o` sets the transcript to oldest first. `O` sets it to oldest last.
 - `c` copies the outlined message as source Markdown.
+- `t` opens the thread picker.
 - `;` opens Settings.
 - `?` opens the keyboard reference, also available in Settings.
 

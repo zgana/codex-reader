@@ -413,6 +413,10 @@
     .settings-toggle, .reader-controls button, #show-keyboard-reference,
     #keyboard-reference button { cursor: pointer; }
   </style>
+  {% if threads_url %}
+  <link rel="stylesheet" href="/static/thread-picker.css">
+  <script src="/static/thread-picker.js" defer></script>
+  {% endif %}
   <script src="/static/transcript.js" defer></script>
 </head>
 <body>
@@ -420,6 +424,9 @@
           aria-label="Settings" title="Settings">
     <span class="settings-icon" aria-hidden="true"></span>
   </button>
+  {% if threads_url %}
+  {% include "thread_picker.html" %}
+  {% endif %}
   <aside id="reader-settings" aria-label="Reader settings" popover>
     {% for name, options in setting_options.items() %}
     <label>
@@ -446,7 +453,11 @@
       <dt><kbd>n</kbd> / <kbd>p</kbd></dt><dd>Jump to the user input in the next / previous turn</dd>
       <dt><kbd>u</kbd> / <kbd>d</kbd></dt><dd>Scroll up / down two-thirds of the window, then step through messages at the page edge</dd>
       <dt><kbd>g</kbd> / <kbd>G</kbd></dt><dd>Top / bottom of the transcript</dd>
+      <dt><kbd>o</kbd> / <kbd>O</kbd></dt><dd>Oldest first / oldest last</dd>
       <dt><kbd>c</kbd></dt><dd>Copy the outlined message</dd>
+      {% if threads_url %}
+      <dt><kbd>t</kbd></dt><dd>Open the thread picker</dd>
+      {% endif %}
       <dt><kbd>;</kbd></dt><dd>Open Settings</dd>
       <dt><kbd>?</kbd></dt><dd>Open keyboard shortcuts</dd>
     </dl>
