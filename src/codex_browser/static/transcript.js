@@ -4,6 +4,7 @@
   const jumpButton = document.getElementById("jump-to-latest");
   const order = document.getElementById("reader-order");
   const settings = document.getElementById("reader-settings");
+  const settingsToggle = document.querySelector('[popovertarget="reader-settings"]');
   const shortcutButton = document.getElementById("show-keyboard-reference");
   const shortcutDialog = document.getElementById("keyboard-reference");
   let copyStatusTimer;
@@ -151,6 +152,14 @@
     if (key === "?") {
       event.preventDefault();
       showShortcuts();
+      return;
+    }
+    if (key === ";") {
+      event.preventDefault();
+      if (!settings.matches(":popover-open")) {
+        settingsToggle.focus({preventScroll: true});
+        settingsToggle.click();
+      }
       return;
     }
     if (event.shiftKey && key !== "G") return;

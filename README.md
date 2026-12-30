@@ -46,6 +46,7 @@ These commands run in the foreground by default. Keep the terminal open while yo
 - `u` and `d` scroll up and down by two-thirds of the viewport.
 - `g` jumps to the top and `G` jumps to the bottom in either sort order.
 - `c` copies the outlined message as source Markdown.
+- `;` opens Settings.
 - `?` opens the keyboard reference, also available in Settings.
 
 An outline marks the current message as you read.
