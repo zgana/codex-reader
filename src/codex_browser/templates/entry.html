@@ -4,7 +4,7 @@
     <h2 class="role">{{ "User" if entry.role == "user" else "Assistant" }}</h2>
     <button type="button" class="copy-button" aria-label="Copy message" data-copy-message="{{ entry.text | tojson | forceescape }}">Copy</button>
   </header>
-  <div class="message">{{ entry.text | markdown }}</div>
+  <div class="message">{{ entry.text | markdown(entry.cwd) }}</div>
 </article>
 {% else %}
 <details class="tool-call" id="{{ entry.id }}">

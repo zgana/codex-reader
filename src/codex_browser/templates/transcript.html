@@ -61,7 +61,35 @@
       font-size: 0.875rem;
       cursor: pointer;
     }
-    .message { overflow-wrap: anywhere; }
+    .message { overflow-wrap: anywhere; position: relative; }
+    .file-reference {
+      text-decoration: underline dotted;
+      text-underline-offset: 0.16em;
+    }
+    .file-copy {
+      inline-size: 1.5rem;
+      block-size: 1.5rem;
+      margin-inline-start: 0.12em;
+      padding: 0;
+      vertical-align: middle;
+    }
+    .file-path-preview { display: none; }
+    .file-copy:focus-visible + .file-path-preview {
+      display: block;
+      position: absolute;
+      z-index: 1;
+      inset-inline-start: 0;
+      max-inline-size: 100%;
+      box-sizing: border-box;
+      margin-block-start: 1.6em;
+      padding: 0.25rem 0.5rem;
+      background: Canvas;
+      color: CanvasText;
+      border: 1px solid color-mix(in srgb, CanvasText 35%, Canvas);
+      border-radius: 0.25rem;
+      font-size: 0.875rem;
+      white-space: pre-wrap;
+    }
     .message > :first-child { margin-block-start: 0; }
     .message > :last-child { margin-block-end: 0; }
     .message img { max-inline-size: 100%; }

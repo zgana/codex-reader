@@ -1,6 +1,7 @@
 """Render message Markdown with transcript-specific link behavior."""
 
 import re
+from pathlib import PurePath, PureWindowsPath
 from urllib.parse import unquote, urlsplit
 
 from markdown_it import MarkdownIt
@@ -26,13 +27,15 @@ class _MessageRenderer(RendererHTML):
 
     def link_close(self, tokens, idx, options, env):
         path = tokens[idx].meta.get("copy_path")
-        button = (
-            f' <button type="button" class="copy-button" data-copy-path="{escape(path)}">'
-            "Copy path</button>"
-            if path is not None
-            else ""
+        close = self.renderToken(tokens, idx, options, env)
+        if path is None:
+            return close
+        path = escape(path)
+        return (
+            f'{close}<button type="button" class="copy-button file-copy" data-copy-path="{path}"'
+            f' aria-label="Copy path: {path}" title="Copy path">⧉</button>'
+            f'<span class="file-path-preview" aria-hidden="true">{path}</span>'
         )
-        return button + self.renderToken(tokens, idx, options, env)
 
 
 class _MessageMarkdown(MarkdownIt):
@@ -60,6 +63,13 @@ def _file_path(href: str) -> str | None:
     return None
 
 
+def _path_from_workdir(path: str, cwd: PurePath | None) -> str:
+    """Join a relative reference to its recorded workdir without reading the file."""
+    if cwd is None or path.startswith("/") or PureWindowsPath(path).is_absolute():
+        return path
+    return str(cwd / path)
+
+
 def _configure_links(state: StateCore) -> None:
     """Route web links and replace file destinations with copy actions."""
     for block in state.tokens:
@@ -82,6 +92,10 @@ def _configure_links(state: StateCore) -> None:
                 elif not href.startswith("#"):
                     token.tag = "span"
                     token.attrs.pop("href", None)
+                    if path is not None:
+                        path = _path_from_workdir(path, state.env.get("cwd"))
+                        token.attrSet("class", "file-reference")
+                        token.attrSet("title", path)
             elif token.type == "link_close" and link is not None:
                 token.tag = link.tag
                 token.meta["copy_path"] = path

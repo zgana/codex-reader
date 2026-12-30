@@ -1,6 +1,7 @@
 """Represent the conversation independently of how Codex records it."""
 
 from dataclasses import dataclass, field
+from pathlib import PurePath
 from typing import Literal
 
 
@@ -11,6 +12,7 @@ class Message:
     id: str
     role: Literal["user", "assistant"]
     text: str
+    cwd: PurePath | None = None
 
 
 @dataclass

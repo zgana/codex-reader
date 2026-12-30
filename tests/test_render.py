@@ -1,7 +1,7 @@
 import json
 import re
 from html import unescape
-from pathlib import Path
+from pathlib import Path, PurePosixPath, PureWindowsPath
 from unittest import TestCase
 
 from codex_browser.render import render_entry, render_transcript
@@ -96,3 +96,18 @@ class RenderTranscriptTests(TestCase):
         self.assertIn("Local image", body)
         self.assertNotIn("<img", body)
         self.assertEqual(body.count('href="'), 2)
+
+    def test_file_reference_label_is_inert_and_copies_the_resolved_path(self) -> None:
+        markdown = "See [**report**](<docs/A B.md:12:3>)."
+        entry = Message("entry-1", "assistant", markdown, PurePosixPath("/workspace"))
+        fragment = render_entry(entry)
+        path = "/workspace/docs/A B.md:12:3"
+        self.assertIn(
+            f'<span class="file-reference" title="{path}"><strong>report</strong></span>', fragment
+        )
+        self.assertIn(f'data-copy-path="{path}"', fragment)
+        self.assertIn(f'aria-label="Copy path: {path}"', fragment)
+        self.assertNotIn("href=", fragment)
+
+        windows = Message("entry-2", "assistant", markdown, PureWindowsPath(r"D:\workspace"))
+        self.assertIn(r'data-copy-path="D:\workspace\docs\A B.md:12:3"', render_entry(windows))

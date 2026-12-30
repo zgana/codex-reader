@@ -2,7 +2,7 @@
 
 import json
 from dataclasses import dataclass
-from pathlib import Path
+from pathlib import Path, PurePath, PurePosixPath, PureWindowsPath
 from typing import Any
 
 from .transcript import Message, ToolActivity, Turn
@@ -78,6 +78,8 @@ class _RolloutParser:
         self._line_number = 0
         self._turn: Turn | None = None
         self._marked_turn = False
+        self._session_cwd: PurePath | None = None
+        self._turn_cwd: PurePath | None = None
         self._pending_calls: dict[str, tuple[str, ToolActivity]] = {}
 
     def read_line(self, line: bytes) -> EntryChange | None:
@@ -95,13 +97,21 @@ class _RolloutParser:
 
         record_type = record.get("type")
         item_type = payload.get("type")
+        if record_type == "session_meta":
+            self._session_cwd = _working_directory(payload.get("cwd"))
+            return None
+        if record_type == "turn_context":
+            self._turn_cwd = _working_directory(payload.get("cwd"))
+            return None
         if record_type == "event_msg":
             if item_type == "task_started":
                 self._turn = Turn(id=f"turn-{line_number}")
                 self._marked_turn = True
+                self._turn_cwd = None
             elif item_type in ("task_complete", "turn_aborted"):
                 self._turn = None
                 self._marked_turn = False
+                self._turn_cwd = None
             return None
         if record_type != "response_item":
             return None
@@ -116,7 +126,9 @@ class _RolloutParser:
             call.output = output if isinstance(output, str) else _text_blocks(output)
             return EntryChange(turn_id, call)
 
-        entry = _parse_entry(payload, entry_id=f"entry-{line_number}")
+        entry = _parse_entry(
+            payload, entry_id=f"entry-{line_number}", cwd=self._turn_cwd or self._session_cwd
+        )
         if entry is None:
             return None
         if isinstance(entry, Message) and entry.role == "user" and not self._marked_turn:
@@ -144,7 +156,17 @@ def _decode_record(path: Path, line_number: int, line: bytes) -> dict[str, Any] 
     return record if isinstance(record, dict) else None
 
 
-def _parse_entry(payload: dict[str, Any], entry_id: str) -> Message | ToolActivity | None:
+def _working_directory(value: object) -> PurePath | None:
+    """Keep an absolute workdir using the rollout's path syntax."""
+    if not isinstance(value, str) or not value:
+        return None
+    path = PurePosixPath(value) if value.startswith("/") else PureWindowsPath(value)
+    return path if path.is_absolute() else None
+
+
+def _parse_entry(
+    payload: dict[str, Any], entry_id: str, cwd: PurePath | None
+) -> Message | ToolActivity | None:
     """Translate a response item that starts a visible transcript entry."""
     item_type = payload.get("type")
     if item_type == "message":
@@ -154,7 +176,7 @@ def _parse_entry(payload: dict[str, Any], entry_id: str) -> Message | ToolActivi
         message = _message_text(payload)
         if not message:
             return None
-        return Message(id=entry_id, role=role, text=message)
+        return Message(id=entry_id, role=role, text=message, cwd=cwd)
     if item_type in ("function_call", "custom_tool_call"):
         name = payload.get("name")
         if not isinstance(name, str):

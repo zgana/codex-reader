@@ -3,6 +3,7 @@
 import json
 from collections.abc import Sequence
 from itertools import groupby
+from pathlib import PurePath
 
 from jinja2 import Environment, PackageLoader, select_autoescape
 from markupsafe import Markup
@@ -11,9 +12,9 @@ from .markdown import message_markdown
 from .transcript import Message, ToolActivity, Turn
 
 
-def _render_markdown(text: str) -> Markup:
+def _render_markdown(text: str, cwd: PurePath | None = None) -> Markup:
     """Allow the Markdown renderer's HTML into the autoescaped template."""
-    return Markup(message_markdown.render(text))
+    return Markup(message_markdown.render(text, {"cwd": cwd}))
 
 
 def _tool_preview(arguments: str) -> str:

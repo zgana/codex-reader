@@ -1,4 +1,4 @@
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 from tempfile import TemporaryDirectory
 from unittest import TestCase
 
@@ -70,6 +70,27 @@ class ParseRolloutTests(TestCase):
 
 
 class RolloutReaderTests(TestCase):
+    def test_uses_each_turn_workdir_and_falls_back_to_session_workdir(self) -> None:
+        lines = FIXTURE.read_bytes().splitlines(keepends=True)
+        session = b'{"type":"session_meta","payload":{"cwd":"/workspace"}}\n'
+        context = b'{"type":"turn_context","payload":{"cwd":"/workspace/project"}}\n'
+        with TemporaryDirectory() as directory:
+            path = Path(directory) / "growing.jsonl"
+            path.write_bytes(session + lines[1] + context + lines[2])
+            reader = RolloutReader(path)
+            reader.read_appended()
+            first = Message(
+                "entry-4", "user", "Which notes are ready?", PurePosixPath("/workspace/project")
+            )
+            self.assertEqual(reader.changes[-1].entry, first)
+
+            with path.open("ab") as source:
+                source.write(lines[13] + lines[14] + lines[15])
+            reader.read_appended()
+            second = Message("entry-7", "user", "Thanks.", PurePosixPath("/workspace"))
+            self.assertEqual(reader.changes[-1].entry, second)
+            self.assertEqual(reader.turns, parse_rollout(path))
+
     def test_applies_partial_message_once_when_the_newline_arrives(self) -> None:
         lines = FIXTURE.read_bytes().splitlines(keepends=True)
         message = lines[4]
