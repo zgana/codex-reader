@@ -140,6 +140,10 @@ class RenderTranscriptTests(TestCase):
         )
         self.assertIn(f'data-copy-path="{path}"', fragment)
         self.assertIn(f'aria-label="Copy path: {path}"', fragment)
+        self.assertIn(f'title="Copy path: {path}"', fragment)
+        self.assertIn(
+            f'<span class="file-path-preview" aria-hidden="true">Copy path: {path}</span>', fragment
+        )
         self.assertNotIn("href=", fragment)
 
         windows = Message("entry-2", "assistant", markdown, PureWindowsPath(r"D:\workspace"))

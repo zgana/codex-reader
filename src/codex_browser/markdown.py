@@ -33,8 +33,9 @@ class _MessageRenderer(RendererHTML):
         path = escape(path)
         return (
             f'{close}<button type="button" class="copy-button file-copy" data-copy-path="{path}"'
-            f' aria-label="Copy path: {path}" title="Copy path">⧉</button>'
-            f'<span class="file-path-preview" aria-hidden="true">{path}</span>'
+            f' aria-label="Copy path: {path}" title="Copy path: {path}">'
+            '<span aria-hidden="true">⧉</span></button>'
+            f'<span class="file-path-preview" aria-hidden="true">Copy path: {path}</span>'
         )
 
 

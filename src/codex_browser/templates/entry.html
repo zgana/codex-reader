@@ -47,7 +47,7 @@
 <article class="{{ entry.role }}" id="{{ entry.id }}">
   <header class="message-header">
     <h2 class="role">{{ "User" if entry.role == "user" else "Assistant" }}</h2>
-    <button type="button" class="copy-button" aria-label="Copy message" data-copy-message="{{ entry.text | tojson | forceescape }}">Copy</button>
+    <button type="button" class="copy-button message-copy" aria-label="Copy message" title="Copy message" data-copy-message="{{ entry.text | tojson | forceescape }}"><span aria-hidden="true">⧉</span></button>
   </header>
   <div class="message">{{ entry.text | markdown(entry.cwd) }}</div>
 </article>
