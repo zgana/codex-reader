@@ -1,4 +1,8 @@
 <!doctype html>
+{% set theme_settings = {
+  "appearance": [("system", "System"), ("light", "Light"), ("dark", "Dark")],
+  "theme": [("default", "Default"), ("catppuccin", "Catppuccin"), ("gruvbox", "Gruvbox")],
+} %}
 {% macro tool_run(entries, trailing) %}
 <details class="tool-run"{% if trailing or entries | length < 3 %} open{% endif %}>
   <summary{% if entries | length < 3 %} hidden{% endif %}>{{ entries | length }} tool calls</summary>
@@ -12,15 +16,65 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Codex transcript</title>
+  <script>
+    // Restore the palette before the transcript paints.
+    (() => {
+      const root = document.documentElement;
+      const settings = {{ theme_settings | tojson }};
+      for (const [name, options] of Object.entries(settings)) {
+        const key = `codex-reader-${name}`;
+        let value = options[0][0];
+        try {
+          const saved = localStorage.getItem(key);
+          if (options.some(([option]) => option === saved)) value = saved;
+        } catch {
+          // The picker still works when browser storage is unavailable.
+        }
+        root.dataset[name] = value;
+
+        document.addEventListener("DOMContentLoaded", () => {
+          const picker = document.getElementById(`reader-${name}`);
+          picker.value = value;
+          picker.addEventListener("change", () => {
+            root.dataset[name] = picker.value;
+            try {
+              localStorage.setItem(key, picker.value);
+            } catch {
+              // Keep the choice for the current page.
+            }
+          });
+        });
+      }
+    })();
+  </script>
   <style>
     :root {
       color-scheme: light dark;
       font: 100% / 1.55 system-ui, sans-serif;
+      --page: Canvas;
+      --text: CanvasText;
+      --link: LinkText;
+      --visited: VisitedText;
+    }
+    :root[data-appearance="light"] { color-scheme: light; }
+    :root[data-appearance="dark"] { color-scheme: dark; }
+    :root[data-theme="catppuccin"] {
+      /* Latte and Mocha, with darker Latte link colors for contrast. */
+      --page: light-dark(#eff1f5, #1e1e2e);
+      --text: light-dark(#4c4f69, #cdd6f4);
+      --link: light-dark(#1553c0, #89b4fa);
+      --visited: light-dark(#7526ba, #cba6f7);
+    }
+    :root[data-theme="gruvbox"] {
+      --page: light-dark(#fbf1c7, #282828);
+      --text: light-dark(#3c3836, #ebdbb2);
+      --link: light-dark(#076678, #83a598);
+      --visited: light-dark(#8f3f71, #d3869b);
     }
     body {
       margin: 0;
-      color: CanvasText;
-      background: Canvas;
+      color: var(--text);
+      background: var(--page);
     }
     main {
       max-inline-size: 48rem;
@@ -28,13 +82,39 @@
       padding: 1.5rem clamp(1rem, 4vw, 2rem) 3rem;
     }
     h1 { font-size: 1.5rem; }
+    .reader-header, .theme-controls {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 0.5rem 0.75rem;
+    }
+    .reader-header {
+      justify-content: space-between;
+      margin-block-end: 0.75rem;
+    }
+    .reader-header h1 { margin: 0; }
+    .theme-controls { font-size: 0.875rem; }
+    .theme-controls label {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 0.25rem;
+    }
+    .theme-controls select {
+      color: var(--text);
+      background: var(--page);
+      border: 1px solid color-mix(in srgb, var(--text) 35%, var(--page));
+      border-radius: 0.25rem;
+      padding: 0.25rem;
+      font: inherit;
+    }
     .turn {
-      border-block-start: 1px solid color-mix(in srgb, CanvasText 20%, Canvas);
+      border-block-start: 1px solid color-mix(in srgb, var(--text) 20%, var(--page));
       padding-block: 1.25rem;
     }
     article, details { margin-block-end: 1rem; }
     .user, details {
-      background: color-mix(in srgb, CanvasText 6%, Canvas);
+      background: color-mix(in srgb, var(--text) 6%, var(--page));
       border-radius: 0.5rem;
       padding: 0.75rem 1rem;
     }
@@ -52,9 +132,9 @@
     }
     .message-header .role { margin: 0; }
     .copy-button {
-      color: CanvasText;
+      color: var(--text);
       background: transparent;
-      border: 1px solid color-mix(in srgb, CanvasText 35%, Canvas);
+      border: 1px solid color-mix(in srgb, var(--text) 35%, var(--page));
       border-radius: 0.25rem;
       padding: 0.15rem 0.45rem;
       font: inherit;
@@ -62,6 +142,8 @@
       cursor: pointer;
     }
     .message { overflow-wrap: anywhere; position: relative; }
+    .message a:link { color: var(--link); }
+    .message a:visited { color: var(--visited); }
     .file-reference {
       text-decoration: underline dotted;
       text-underline-offset: 0.16em;
@@ -83,9 +165,9 @@
       box-sizing: border-box;
       margin-block-start: 1.6em;
       padding: 0.25rem 0.5rem;
-      background: Canvas;
-      color: CanvasText;
-      border: 1px solid color-mix(in srgb, CanvasText 35%, Canvas);
+      background: var(--page);
+      color: var(--text);
+      border: 1px solid color-mix(in srgb, var(--text) 35%, var(--page));
       border-radius: 0.25rem;
       font-size: 0.875rem;
       white-space: pre-wrap;
@@ -96,10 +178,10 @@
     .table-scroll { overflow-x: auto; margin-block: 1em; }
     .message table { border-collapse: collapse; overflow-wrap: normal; }
     .message th, .message td {
-      border: 1px solid color-mix(in srgb, CanvasText 25%, Canvas);
+      border: 1px solid color-mix(in srgb, var(--text) 25%, var(--page));
       padding: 0.35rem 0.6rem;
     }
-    .message th { background: color-mix(in srgb, CanvasText 8%, Canvas); }
+    .message th { background: color-mix(in srgb, var(--text) 8%, var(--page)); }
     .tool-run:has(> summary[hidden]) { display: contents; }
     .tool-run > summary[hidden] { display: none; }
     .tool-run > .tool-call { margin: 0.5rem 0 0; }
@@ -112,7 +194,7 @@
     pre {
       overflow: auto;
       padding: 0.75rem;
-      background: color-mix(in srgb, CanvasText 8%, Canvas);
+      background: color-mix(in srgb, var(--text) 8%, var(--page));
       border-radius: 0.25rem;
     }
     .reader-controls {
@@ -122,9 +204,9 @@
       text-align: end;
     }
     .reader-controls button, #update-status, #copy-status:not(:empty) {
-      color: CanvasText;
-      background: Canvas;
-      border: 1px solid color-mix(in srgb, CanvasText 30%, Canvas);
+      color: var(--text);
+      background: var(--page);
+      border: 1px solid color-mix(in srgb, var(--text) 30%, var(--page));
       border-radius: 0.5rem;
       padding: 0.5rem 0.75rem;
       font: inherit;
@@ -136,7 +218,21 @@
 </head>
 <body>
   <main>
-    <h1>Codex transcript</h1>
+    <header class="reader-header">
+      <h1>Codex transcript</h1>
+      <div class="theme-controls">
+        {% for name, options in theme_settings.items() %}
+        <label>
+          {{ name | capitalize }}
+          <select id="reader-{{ name }}">
+            {% for value, label in options %}
+            <option value="{{ value }}">{{ label }}</option>
+            {% endfor %}
+          </select>
+        </label>
+        {% endfor %}
+      </div>
+    </header>
     <div id="transcript"{% if updates_url %} data-updates-url="{{ updates_url }}" data-cursor="{{ cursor }}"{% endif %}>
       {% for turn in turns %}
       {% set last_turn = loop.last %}

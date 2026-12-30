@@ -25,7 +25,9 @@ Follow new messages when the reader is already at the bottom. When the reader sc
 
 Messages render pipe tables and strikethrough alongside standard Markdown. Copy a message to get its source Markdown, including line breaks and code indentation. Bare HTTP and HTTPS URLs become links, and web links open in a new tab. Local file references show the path on hover and offer a separate copy action. Relative paths use the working directory recorded for the turn or session.
 
-Use the live reader before settling the design of search, the theme picker, and Vim-style navigation. Try `j` and `k` for messages, `n` and `p` for turns, and `u` and `d` for scrolling. Keep shortcuts out of the way while the reader is typing or using a picker.
+Appearance (System, Light, or Dark) and theme palette (Default, Catppuccin, or Gruvbox) are independent. The page restores both from browser storage for the current origin before rendering the transcript. CSS applies the palette to existing content and live updates, and System follows the browser's color preference.
+
+Use the live reader before settling the design of search and Vim-style navigation. Try `j` and `k` for messages, `n` and `p` for turns, and `u` and `d` for scrolling. Keep shortcuts out of the way while the reader is typing or using a picker.
 
 ## Installation and launch
 
