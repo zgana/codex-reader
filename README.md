@@ -48,7 +48,7 @@ Guardian reviews are hidden by default. Check **Show guardian reviews** to inclu
 ## Read with the keyboard
 
 - `j` and `k` move to the next and previous message.
-- `n` and `p` jump to the start of the next and previous turn.
+- `n` jumps to the next newer turn with user input. `p` jumps to the next older one.
 - `u` and `d` scroll up and down by two-thirds of the viewport.
 - `g` jumps to the top and `G` jumps to the bottom in either sort order.
 - `o` sets the transcript to oldest first. `O` sets it to oldest last.

@@ -155,16 +155,18 @@
     selectMessage(target);
   }
 
-  function jumpTurn(direction) {
+  function jumpTurn(chronologicalDirection) {
     const turns = Array.from(transcript.querySelectorAll(":scope > .turn"));
+    const newest = newestFirst();
+    const step = newest ? -chronologicalDirection : chronologicalDirection;
     // In a stretch of tool activity, use the middle of the viewport to locate the turn.
     const current = selectedMessage?.parentElement ??
       turns.findLast((turn) => turn.getBoundingClientRect().top <= page.clientHeight / 2);
-    for (let index = turns.indexOf(current) + direction; turns[index]; index += direction) {
+    for (let index = turns.indexOf(current) + step; turns[index]; index += step) {
       const prompts = turns[index].querySelectorAll(":scope > article.user");
-      const prompt = prompts.item(newestFirst() ? prompts.length - 1 : 0);
+      const prompt = prompts.item(newest ? prompts.length - 1 : 0);
       if (!prompt) continue;
-      window.scrollBy(0, prompt.getBoundingClientRect().top);
+      prompt.scrollIntoView({block: newest ? "end" : "start", inline: "nearest"});
       selectMessage(prompt);
       return;
     }
