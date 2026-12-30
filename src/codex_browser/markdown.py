@@ -1,4 +1,4 @@
-"""Render message Markdown with transcript-specific link behavior."""
+"""Render message Markdown with transcript links and code highlighting."""
 
 import re
 from pathlib import PurePath, PureWindowsPath
@@ -8,9 +8,32 @@ from markdown_it import MarkdownIt
 from markdown_it.renderer import RendererHTML
 from markdown_it.rules_core import StateCore
 from markupsafe import escape
+from pygments import format as format_tokens
+from pygments.formatters import HtmlFormatter
+from pygments.lexers import get_lexer_by_name
+from pygments.util import ClassNotFound
 
 _PATH_WITH_LINE = re.compile(r"[^/:]+\.[^/:]+:\d+(?::\d+)?$")
 _DRIVE_PATH = re.compile(r"^[A-Za-z]:[/\\]")
+_fence_formatter = HtmlFormatter(nowrap=True, classprefix="syntax-")
+
+
+def _highlight_fence(source: str, language: str, _attributes: str) -> str:
+    """Color tagged code while preserving the text displayed inside the fence."""
+    if not language or not source:
+        return ""
+    try:
+        lexer = get_lexer_by_name(language, stripnl=False, ensurenl=False)
+    except ClassNotFound:
+        return ""
+
+    tokens = list(lexer.get_tokens(source))
+    if "".join(text for _, text in tokens) != source:
+        return ""  # MarkdownIt escapes the original code when highlighting returns nothing.
+
+    html = format_tokens(tokens, _fence_formatter)
+    # The formatter terminates the last line even for a fence at the end of a message.
+    return html if source.endswith("\n") else html.removesuffix("\n")
 
 
 class _MessageRenderer(RendererHTML):
@@ -103,7 +126,9 @@ def _configure_links(state: StateCore) -> None:
 
 
 message_markdown = _MessageMarkdown(
-    "commonmark", {"html": False, "linkify": True}, renderer_cls=_MessageRenderer
+    "commonmark",
+    {"html": False, "linkify": True, "highlight": _highlight_fence},
+    renderer_cls=_MessageRenderer,
 )
 message_markdown.enable(["table", "strikethrough", "linkify"])
 assert message_markdown.linkify is not None

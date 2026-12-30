@@ -346,15 +346,16 @@
     }
     .patch-line.note { font-style: italic; }
     .patch-fallback { margin: 0; }
-    .patch-lines [class^="syntax-k"], .patch-lines .syntax-ow, .patch-lines .syntax-nd {
+    :is(.patch-lines, .message pre) :is([class^="syntax-k"], .syntax-ow, .syntax-nd) {
       color: light-dark(#673f9b, #d5b7ff);
     }
-    .patch-lines [class^="syntax-s"] { color: light-dark(#205735, #b6db95); }
-    .patch-lines [class^="syntax-c"] { color: light-dark(#555d6a, #a8b6c7); }
-    .patch-lines [class^="syntax-m"], .patch-lines .syntax-nb, .patch-lines .syntax-bp {
+    :is(.patch-lines, .message pre) [class^="syntax-s"] { color: light-dark(#205735, #b6db95); }
+    :is(.patch-lines, .message pre) [class^="syntax-c"] { color: light-dark(#555d6a, #a8b6c7); }
+    :is(.patch-lines, .message pre) :is([class^="syntax-m"], .syntax-nb, .syntax-bp) {
       color: light-dark(#754700, #ffd18b);
     }
-    .patch-lines .syntax-nf, .patch-lines .syntax-nc, .patch-lines .syntax-na {
+    :is(.patch-lines, .message pre) :is(.syntax-nf, .syntax-nc, .syntax-na),
+    .message pre .syntax-nt {
       color: light-dark(#074b88, #9dccff);
     }
     .patch-result { margin-block-start: 0.75rem; }

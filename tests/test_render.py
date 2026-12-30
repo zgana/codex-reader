@@ -93,6 +93,43 @@ class RenderTranscriptTests(TestCase):
         assert data is not None
         self.assertEqual(json.loads(unescape(data[1])), markdown)
 
+    def test_highlights_fenced_code_in_message_pages_and_fragments(self) -> None:
+        examples = (
+            ("py", '\n\treturn f"User input: {a}"  \n\n', "syntax-k"),
+            ("js", "const label = `<tag> & ${name}`;\n", "syntax-kd"),
+            ("sql", "SELECT COUNT(*) FROM messages;\n", "syntax-k"),
+            ("html", '<script src="example.js"></script>\n<p>&amp;</p>\n', "syntax-nt"),
+        )
+        for index, (language, source, token_class) in enumerate(examples):
+            with self.subTest(language=language):
+                markdown = f"```{language}\n{source}```"
+                entries = [
+                    Message(f"entry-{index}-{role}", role, markdown)
+                    for role in ("user", "assistant")
+                ]
+                page = render_transcript([Turn("turn-1", entries)])
+                for entry in entries:
+                    fragment = render_entry(entry)
+                    self.assertIn(fragment.strip(), page)
+                    code = fragment.split(f'<pre><code class="language-{language}">')[1].split(
+                        "</code></pre>"
+                    )[0]
+                    self.assertIn(f'class="{token_class}"', code)
+                    self.assertEqual(unescape(re.sub(r"</?span\b[^>]*>", "", code)), source)
+
+    def test_fence_highlighting_preserves_plain_code_and_unfinished_fences(self) -> None:
+        markdown = "```\n<a>&\n```\n\n```unknown-language\n<a>&\n```\n\n```py\nreturn"
+        fragment = render_entry(Message("entry-1", "assistant", markdown))
+
+        self.assertIn("<pre><code>&lt;a&gt;&amp;\n</code></pre>", fragment)
+        self.assertIn(
+            '<pre><code class="language-unknown-language">&lt;a&gt;&amp;\n</code></pre>', fragment
+        )
+        self.assertIn(
+            '<pre><code class="language-py"><span class="syntax-k">return</span></code></pre>',
+            fragment,
+        )
+
     def test_routes_links_without_navigating_to_local_files(self) -> None:
         markdown = (
             "[Web](https://example.com) [Turn](#turn-1) [Local](</tmp/A B.py:12>) "
