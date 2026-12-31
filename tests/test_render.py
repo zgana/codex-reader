@@ -60,6 +60,7 @@ class RenderTranscriptTests(TestCase):
         self.assertIn(" · &lt;b&gt;args&lt;/b&gt;</span>", page)
         self.assertIn("<pre><code>&lt;b&gt;args&lt;/b&gt;</code></pre>", page)
         self.assertIn("<pre><code>&lt;b&gt;result&lt;/b&gt;</code></pre>", page)
+        self.assertNotIn("data-copy-code", page)
 
     def test_folds_completed_runs_of_three_calls(self) -> None:
         calls = [ToolActivity(f"entry-{index}", "exec", "{}") for index in range(8)]
@@ -111,7 +112,9 @@ class RenderTranscriptTests(TestCase):
                 for entry in entries:
                     fragment = render_entry(entry)
                     self.assertIn(fragment.strip(), page)
-                    start = f'<pre><code data-code-fence="" class="language-{language}">'
+                    self.assertIn('<div class="code-block"><button type="button"', fragment)
+                    self.assertIn('data-copy-code aria-label="Copy code"', fragment)
+                    start = f'<pre><code class="language-{language}">'
                     code = fragment.split(start)[1].split("</code></pre>")[0]
                     self.assertIn(f'class="{token_class}"', code)
                     self.assertEqual(unescape(re.sub(r"</?span\b[^>]*>", "", code)), source)
@@ -125,15 +128,13 @@ class RenderTranscriptTests(TestCase):
 
         self.assertIn("Inline <code>code</code>", fragment)
         self.assertIn("<pre><code>indented code\n</code></pre>", fragment)
-        self.assertIn('<pre><code data-code-fence="">&lt;a&gt;&amp;\n</code></pre>', fragment)
+        self.assertEqual(fragment.count("data-copy-code"), 3)
+        self.assertIn("<pre><code>&lt;a&gt;&amp;\n</code></pre>", fragment)
         self.assertIn(
-            '<pre><code data-code-fence="" class="language-unknown-language">&lt;a&gt;&amp;\n'
-            "</code></pre>",
-            fragment,
+            '<pre><code class="language-unknown-language">&lt;a&gt;&amp;\n</code></pre>', fragment
         )
         self.assertIn(
-            '<pre><code data-code-fence="" class="language-py">'
-            '<span class="syntax-k">return</span></code></pre>',
+            '<pre><code class="language-py"><span class="syntax-k">return</span></code></pre>',
             fragment,
         )
 
@@ -170,7 +171,7 @@ class RenderTranscriptTests(TestCase):
         self.assertIn('href="https://destination.example"', body)
         self.assertIn(">https://label.example</a>", body)
         self.assertIn("<code>https://code.example</code>", body)
-        self.assertIn('<pre><code data-code-fence="">https://block.example\n</code></pre>', body)
+        self.assertIn("<pre><code>https://block.example\n</code></pre>", body)
         self.assertEqual(body.count('target="_blank"'), 3)
         self.assertEqual(body.count('href="'), 3)
 

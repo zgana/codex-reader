@@ -40,12 +40,17 @@
     if (!button) return;
     const {copyPath, copyMessage} = button.dataset;
     if (copyPath !== undefined) copyText(copyPath, "Path copied");
-    else copyText(JSON.parse(copyMessage), "Message copied");
+    else if (copyMessage !== undefined) copyText(JSON.parse(copyMessage), "Message copied");
+    else copyCode(button.closest(fenceSelector));
+  }
+
+  function copyCode(fence) {
+    copyText(fence.querySelector("pre > code").textContent, "Code copied");
   }
 
   const page = document.scrollingElement;
   const messageSelector = ".turn > article";
-  const fenceSelector = "pre:has(> code[data-code-fence])";
+  const fenceSelector = ".code-block";
   let selectedTarget = null;
   let lastScrollY = window.scrollY;
   let scrollDirection = 1;
@@ -131,7 +136,9 @@
 
   transcript.addEventListener("click", (event) => {
     const target = event.target;
-    const copyButton = target.closest("button[data-copy-message], button[data-copy-path]");
+    const copyButton = target.closest(
+      "button:is([data-copy-message], [data-copy-path], [data-copy-code])"
+    );
     if (copyButton) {
       copyFromButton(copyButton);
       return;
@@ -240,7 +247,7 @@
       const entries = messages();
       selectTarget(key === "g" ? entries.find(isVisible) : entries.findLast(isVisible));
     } else if (selectedTarget?.matches(fenceSelector)) {
-      copyText(selectedTarget.firstElementChild.textContent, "Code copied");
+      copyCode(selectedTarget);
     } else {
       copyFromButton(selectedTarget?.querySelector("button[data-copy-message]"));
     }

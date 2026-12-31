@@ -59,6 +59,8 @@ Guardian reviews are hidden by default. Check **Show guardian reviews** to inclu
 
 An outline marks the current message or fence. Click either one to select it. In oldest-first order, `j` visits a message and then its fences in the order they appear. In newest-first order, `j` visits the last fence first and the message last, so it can move upward within the message.
 
+Each fence has a Copy code button in its upper-right corner.
+
 Settings can show the whole transcript newest first, including messages and tool calls within each turn. Use **Jump to latest** to go to the newest entry and resume following.
 
 The Width setting offers Default (48rem), Wide (72rem), and Full (the window width with side gutters). The reader saves your choice with its other settings.

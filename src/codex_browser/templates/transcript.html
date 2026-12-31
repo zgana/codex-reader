@@ -217,7 +217,8 @@
       font: inherit;
     }
     .turn {
-      --message-end-inset: 1rem;
+      --copy-button-size: 1.5rem;
+      --message-copy-inset: 0.500rem;
       border-block-start: 1px solid color-mix(in srgb, var(--text) 20%, var(--page));
       padding-block: 1.25rem;
     }
@@ -234,10 +235,11 @@
     }
     .user {
       margin-inline-start: 18%;
-      padding-inline: 1.5rem var(--message-end-inset);
+      padding: var(--message-copy-inset);
+      padding-inline-start: 1.5rem;
       scroll-margin-block: 0.75rem;
     }
-    .assistant .message-header { padding-inline-end: var(--message-end-inset); }
+    .assistant .message-header { padding-inline-end: var(--message-copy-inset); }
     .role {
       font-size: 0.875rem;
       font-weight: 650;
@@ -248,6 +250,7 @@
       align-items: center;
       justify-content: space-between;
       gap: 0.5rem;
+      margin-block-start: 0.200rem;
       margin-block-end: 0.5rem;
     }
     .message-header .role { margin: 0; }
@@ -261,14 +264,14 @@
       font-size: 0.875rem;
       cursor: pointer;
     }
-    .message-copy {
+    .message-copy, .code-copy {
       display: grid;
       place-items: center;
-      inline-size: 1.5rem;
-      block-size: 1.5rem;
+      inline-size: var(--copy-button-size);
+      block-size: var(--copy-button-size);
       padding: 0;
     }
-    .message-copy:focus-visible {
+    :is(.message-copy, .code-copy):focus-visible {
       outline: 2px solid currentColor;
       outline-offset: 2px;
     }
@@ -434,6 +437,26 @@
       background: var(--code-background);
       color: var(--code-text);
     }
+    .code-block {
+      /* --code-copy-top-inset: 0.375rem; */
+      --code-copy-top-inset: 0.750rem;
+      --code-copy-end-inset: var(--code-copy-top-inset);
+      position: relative;
+      margin-block: 1em;
+      min-block-size: calc(var(--copy-button-size) + 2 * var(--code-copy-top-inset));
+      padding-inline-end: calc(var(--code-copy-end-inset) + var(--copy-button-size) + 0.25rem);
+      border-radius: 0.25rem;
+      background: var(--code-background);
+      color: var(--code-text);
+    }
+    .assistant .code-block { --code-copy-end-inset: var(--message-copy-inset); }
+    .code-copy {
+      position: absolute;
+      inset-block-start: var(--code-copy-top-inset);
+      inset-inline-end: var(--code-copy-end-inset);
+      color: inherit;
+    }
+    .code-block > pre { margin: 0; }
     .message pre [class^="syntax-c"] { color: var(--code-comment); }
     .message pre :is([class^="syntax-k"], .syntax-ow, .syntax-nb, .syntax-bp) {
       color: var(--code-keyword);
