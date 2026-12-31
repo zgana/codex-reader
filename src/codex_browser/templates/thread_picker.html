@@ -1,6 +1,7 @@
 <button type="button" id="show-thread-picker" aria-haspopup="dialog" aria-controls="thread-picker"
         aria-keyshortcuts="T">Threads</button>
-<dialog id="thread-picker" aria-labelledby="thread-picker-heading" data-threads-url="{{ threads_url }}">
+<dialog id="thread-picker" aria-labelledby="thread-picker-heading" closedby="any"
+        data-threads-url="{{ threads_url }}">
   <div class="thread-picker-controls">
     <header>
       <h2 id="thread-picker-heading">Browse threads</h2>
