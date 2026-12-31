@@ -4,7 +4,7 @@ Review how easy Codex Reader is to maintain and how well it can support richer l
 
 ## Tasks
 
-1. [Assess code cleanliness](task-20261231-assess-code-cleanliness.md)
-2. [Review rollout compatibility](task-20261231-review-rollout-compatibility.md)
-3. [Evaluate live turn feedback](task-20261231-evaluate-live-turn-feedback.md)
-4. [Evaluate App Server integration](task-20261231-evaluate-app-server-integration.md)
+1. [Review rollout compatibility](../3-done/task-20261231-review-rollout-compatibility.md)
+2. [Assess code cleanliness](../1-todo/task-20261231-assess-code-cleanliness.md)
+3. [Evaluate live turn feedback](../1-todo/task-20261231-evaluate-live-turn-feedback.md)
+4. [Evaluate App Server integration](../1-todo/task-20261231-evaluate-app-server-integration.md)
