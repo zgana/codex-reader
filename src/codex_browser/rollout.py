@@ -1,16 +1,43 @@
 """Read conversations and tool activity from saved or growing Codex rollouts."""
 
 import json
+from collections.abc import Iterator
 from dataclasses import dataclass
+from os import fstat
 from pathlib import Path, PurePath, PurePosixPath, PureWindowsPath
-from typing import Any
+from typing import Any, BinaryIO
 
 from .commands import RecordedCommand, command_results, recorded_commands
 from .completions import completed_tool
 from .patches import patch_output, recorded_patch
+from .rollout_files import resolve_session_rollout, rollout_id, rollout_paths
 from .transcript import Message, ToolActivity, Turn
 
 _MAX_HEADER_BYTES = 512 * 1024
+
+
+@dataclass(frozen=True)
+class HistoryBase:
+    """Keep the physical source ID and the exclusive bounds recorded by Codex."""
+
+    rollout_id: str | None
+    end_ordinal: int | None
+    byte_offset: int | None
+
+    @classmethod
+    def from_value(cls, value: object) -> HistoryBase | None:
+        """Distinguish a missing base from an invalid reference."""
+        if value is None:
+            return None
+        if not isinstance(value, dict):
+            return cls(None, None, None)
+        end = value.get("end_ordinal_exclusive")
+        offset = value.get("end_byte_offset")
+        return cls(
+            _session_text(value.get("thread_id")),
+            end if type(end) is int and end > 0 else None,
+            offset if type(offset) is int and offset > 0 else None,
+        )
 
 
 @dataclass(frozen=True)
@@ -20,13 +47,30 @@ class SessionMetadata:
     thread_id: str | None = None
     cwd: PurePath | None = None
     guardian_review: bool = False
+    history_base: HistoryBase | None = None
+
+    @classmethod
+    def from_record(cls, record: dict[str, Any] | None) -> SessionMetadata:
+        """Read the session metadata when a record is the rollout header."""
+        if (
+            record is not None
+            and record.get("type") == "session_meta"
+            and isinstance(payload := record.get("payload"), dict)
+        ):
+            return cls.from_payload(payload)
+        return cls()
 
     @classmethod
     def from_payload(cls, payload: dict[str, Any]) -> SessionMetadata:
         """Read optional session fields in the same way for the list and reader."""
         thread_id = (_session_text(payload.get("id")) or "").strip()
         cwd = _session_text(payload.get("cwd"))
-        return cls(thread_id or None, _working_directory(cwd), _is_guardian_review(payload))
+        return cls(
+            thread_id or None,
+            _working_directory(cwd),
+            _is_guardian_review(payload),
+            HistoryBase.from_value(payload.get("history_base")),
+        )
 
 
 def _is_guardian_review(payload: dict[str, Any]) -> bool:
@@ -58,14 +102,7 @@ def read_session_header(path: Path) -> SessionMetadata:
         line = source.readline(_MAX_HEADER_BYTES)
     if len(line) == _MAX_HEADER_BYTES and not line.endswith(b"\n"):
         return SessionMetadata()
-    record = _decode_record(path, 1, line)
-    if (
-        record is not None
-        and record.get("type") == "session_meta"
-        and isinstance(payload := record.get("payload"), dict)
-    ):
-        return SessionMetadata.from_payload(payload)
-    return SessionMetadata()
+    return SessionMetadata.from_record(_decode_record(path, 1, line))
 
 
 def parse_rollout(path: str | Path) -> list[Turn]:
@@ -74,12 +111,9 @@ def parse_rollout(path: str | Path) -> list[Turn]:
     Accept a valid final record even if the saved file ends without a newline.
     Report invalid JSON on lines that end with a newline.
     """
-    path = Path(path)
-    parser = _RolloutParser(path)
-    with path.open("rb") as source:
-        for line in source:
-            parser.read_line(line)
-    return parser.turns
+    reader = RolloutReader(path)
+    reader._read(saved=True)
+    return reader.turns
 
 
 @dataclass(frozen=True)
@@ -100,7 +134,7 @@ class _PendingToolCall:
 
 
 class RolloutReader:
-    """Keep a transcript current as records are appended to a single rollout.
+    """Replay inherited history and follow writes to the selected rollout.
 
     Hold the last partial line as bytes so a write split inside a UTF-8 character
     can finish on a later read. Open the file only while reading it.
@@ -108,8 +142,10 @@ class RolloutReader:
 
     def __init__(self, path: str | Path) -> None:
         self.changes: list[EntryChange] = []
+        self.history_notice: str | None = None
         self._path = Path(path)
         self._parser = _RolloutParser(self._path)
+        self._initialized = False
         self._offset = 0
         self._partial_line = b""
 
@@ -125,11 +161,18 @@ class RolloutReader:
 
     def read_appended(self) -> None:
         """Apply newly finished records, reading from the last byte seen."""
+        self._read()
+
+    def _read(self, *, saved: bool = False) -> None:
         with self._path.open("rb") as source:
             source.seek(self._offset)
             for appended in source:
                 line = self._partial_line + appended
-                if line.endswith(b"\n"):
+                if saved or line.endswith(b"\n"):
+                    if not self._initialized:
+                        header = SessionMetadata.from_record(_decode_record(self._path, 1, line))
+                        self._read_history(header)
+                        self._initialized = True
                     change = self._parser.read_line(line)
                     if change is not None:
                         self.changes.append(change)
@@ -138,12 +181,107 @@ class RolloutReader:
                     self._partial_line = line
                 self._offset += len(appended)
 
+    def _read_history(self, header: SessionMetadata) -> None:
+        """Read ancestor prefixes once and keep later ranges if an older one fails."""
+        if header.history_base is None:
+            return
+        prefixes, self.history_notice = _history_prefixes(self._path, header.history_base)
+        for prefix in reversed(prefixes):
+            try:
+                self._read_prefix(prefix)
+            except (OSError, ValueError, RecursionError) as error:
+                self.history_notice = f"Partial history. {error}"
+                self._parser = _RolloutParser(self._path)
+                self.changes.clear()
+        self._parser.start_segment(self._path)
+        self._parser.thread_id = header.thread_id
+
+    def _read_prefix(self, prefix: _HistoryPrefix) -> None:
+        """Apply records only when their byte and ordinal bounds agree."""
+        self._parser.start_segment(prefix.path)
+        with prefix.path.open("rb") as source:
+            for line, ordinal in prefix.records(source):
+                if (change := self._parser.read_line(line, ordinal=ordinal)) is not None:
+                    self.changes.append(change)
+
+
+@dataclass(frozen=True)
+class _HistoryPrefix:
+    """Describe the part of one ancestor inherited by the selected rollout."""
+
+    path: Path
+    start_ordinal: int
+    end_ordinal: int
+    byte_offset: int
+
+    def records(self, source: BinaryIO) -> Iterator[tuple[bytes, int]]:
+        """Stop at the recorded byte offset without reading the abandoned tail."""
+        remaining = self.byte_offset
+        if self.start_ordinal < self.end_ordinal and remaining <= fstat(source.fileno()).st_size:
+            for ordinal in range(self.start_ordinal, self.end_ordinal):
+                line = source.readline(remaining)
+                if not line.endswith(b"\n"):
+                    break
+                remaining -= len(line)
+                yield line, ordinal
+            else:
+                if remaining == 0:
+                    return
+        raise ValueError(f"Invalid history cutoff in {self.path.name}.")
+
+
+def _history_prefixes(
+    path: Path, base: HistoryBase | None
+) -> tuple[list[_HistoryPrefix], str | None]:
+    """Find each physical ancestor near the selected file, newest first."""
+    path = path.resolve()
+    managed = {"sessions", "archived_sessions"}
+    root = next((parent for parent in path.parents if parent.name in managed), None)
+    roots = sorted(root.with_name(name) for name in managed) if root else [path.parent]
+    paths = [
+        (directory, candidate)
+        for directory in roots
+        for candidate in rollout_paths(directory, recursive=root is not None)
+    ]
+    prefixes = []
+    seen = {path}
+    while base is not None:
+        if base.rollout_id is None or base.end_ordinal is None or base.byte_offset is None:
+            return prefixes, "Partial history. Invalid history cutoff in the continuation header."
+        matches: dict[Path, SessionMetadata] = {}
+        suffixes = (f"-{base.rollout_id}.jsonl", f"_{base.rollout_id}.jsonl")
+        for directory, candidate in paths:
+            if not candidate.name.endswith(suffixes):
+                continue
+            try:
+                source = resolve_session_rollout(directory, candidate.relative_to(directory))
+                session = read_session_header(source)
+            except OSError, ValueError, RecursionError:
+                continue
+            if rollout_id(source, session.thread_id) == base.rollout_id:
+                matches[source] = session
+        if not matches:
+            return prefixes, f"Partial history. Missing source rollout {base.rollout_id}."
+        if len(matches) > 1:
+            return prefixes, f"Partial history. Multiple source rollouts match {base.rollout_id}."
+        ancestor, session = next(iter(matches.items()))
+        if ancestor in seen:
+            return [], f"Partial history. Cycle in rollout ancestry at {ancestor.name}."
+        seen.add(ancestor)
+        parent = session.history_base
+        start = parent.end_ordinal if parent is not None else 0
+        if start is None:
+            return prefixes, f"Partial history. Invalid history cutoff in {ancestor.name}."
+        prefixes.append(_HistoryPrefix(ancestor, start, base.end_ordinal, base.byte_offset))
+        base = parent
+    return prefixes, None
+
 
 class _RolloutParser:
     """Build turns and keep pending tool calls available for later results.
 
-    Derive IDs from physical line numbers so a later result can fill in a tool
-    call without changing its identity.
+    Count replayed lines across all segments so IDs stay unique and a later
+    result can fill in a tool call without changing its identity.
     """
 
     def __init__(self, path: Path) -> None:
@@ -151,6 +289,7 @@ class _RolloutParser:
         self.thread_id: str | None = None
         self._path = path
         self._line_number = 0
+        self._segment_start = 0
         self._turn: Turn | None = None
         self._marked_turn = False
         self._session_cwd: PurePath | None = None
@@ -160,10 +299,26 @@ class _RolloutParser:
         self._operations: dict[tuple[str, str], EntryChange] = {}
         self._paginated_history = False
 
-    def read_line(self, line: bytes) -> EntryChange | None:
+    def start_segment(self, path: Path) -> None:
+        """Start a physical file with its own line numbers and turn context."""
+        self._path = path
+        self._segment_start = self._line_number
+        self._turn = None
+        self._marked_turn = False
+        self._turn_cwd = None
+
+    def read_line(self, line: bytes, *, ordinal: int | None = None) -> EntryChange | None:
         """Process a line and report any change to the displayed transcript."""
         line_number = self._line_number + 1
-        record = _decode_record(self._path, line_number, line)
+        file_line = line_number - self._segment_start
+        record = _decode_record(self._path, file_line, line)
+        if ordinal is not None:
+            recorded = record.get("ordinal") if record is not None else None
+            if type(recorded) is not int or recorded != ordinal:
+                raise ValueError(
+                    f"Invalid history cutoff in {self._path.name} at line {file_line}. "
+                    f"Expected ordinal {ordinal}."
+                )
         change = self._apply_record(line_number, record) if record is not None else None
         self._line_number = line_number
         return change

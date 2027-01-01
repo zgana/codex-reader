@@ -25,7 +25,7 @@ def read_transcript(
         str | None, typer.Option("--thread", metavar="THREAD_ID", help="Codex thread ID.")
     ] = None,
     latest: Annotated[
-        bool, typer.Option("--latest", help="Open the most recently modified Codex rollout.")
+        bool, typer.Option("--latest", help="Open the most recently active Codex thread.")
     ] = False,
     background: Annotated[
         bool, typer.Option("--background", help="Use the shared background server.")

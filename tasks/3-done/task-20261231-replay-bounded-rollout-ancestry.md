@@ -1,6 +1,6 @@
 # Replay bounded rollout ancestry
 
-Read the ancestor prefixes named by `history_base` before the selected continuation. Use the recorded byte and ordinal boundaries so that the abandoned tail does not appear in the resumed conversation. [Rollout compatibility review](../3-done/task-20261231-review-rollout-compatibility.md)
+Read the ancestor prefixes named by `history_base` before the selected continuation. Use the recorded byte and ordinal boundaries so that the abandoned tail does not appear in the resumed conversation. [Rollout compatibility review](task-20261231-review-rollout-compatibility.md)
 
 ## Done when
 

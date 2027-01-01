@@ -107,6 +107,7 @@ def render_transcript(
     cursor: int = 0,
     saved_settings: dict[str, str | None] | None = None,
     settings_notice: str | None = None,
+    history_notice: str | None = None,
     settings_url: str | None = None,
     threads_url: str | None = None,
 ) -> str:
@@ -119,6 +120,7 @@ def render_transcript(
         setting_options=SETTING_OPTIONS,
         saved_settings=saved_settings or {},
         settings_notice=settings_notice,
+        history_notice=history_notice,
         settings_url=settings_url,
         threads_url=threads_url,
     )

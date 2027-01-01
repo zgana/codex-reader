@@ -11,15 +11,17 @@
 
 ## Transcript discovery and processing
 
-Resolve the source at launch. Use one of `--thread`, `--file`, or `--latest` to select it explicitly. With no selector, use `CODEX_THREAD_ID`. For a thread ID, search `${CODEX_HOME:-$HOME/.codex}/sessions` for `rollout-*-<thread-id>.jsonl` and require exactly one match. `--latest` chooses the rollout with the newest modification time in the same directory tree. Report missing selectors, missing files, and ambiguous matches clearly.
+Resolve the source at launch. Use one of `--thread`, `--file`, or `--latest` to select it explicitly. With no selector, use `CODEX_THREAD_ID`. Group rollouts in `${CODEX_HOME:-$HOME/.codex}/sessions` by the thread ID in their headers. Use the filename suffix as a fallback when a legacy file has no thread ID in its header. For a thread with several rollouts, prefer the path recorded by Codex's state database if it is available and has no known successor. Otherwise select the sole rollout with no known successor, or report that the selection is ambiguous. `--latest` ranks threads by the modification time of their current rollout. `--file` selects a physical rollout directly.
 
 Read the selected rollout as append-only JSONL. Track the read position and retain an incomplete trailing line until it is finished. An unfamiliar record should leave the current view readable and allow subsequent records to arrive. Translate recognized records into a reading model of turns, messages, and tool activity. The parser owns knowledge of the rollout format. Rendering uses the reading model and stable entry IDs.
+
+When the selected rollout has a `history_base`, replay the ancestor prefixes in order before tailing the selected file. Resolve each ancestor by its physical rollout ID and replay only the records within both its byte and ordinal cutoffs. Show a partial-history notice when a source rollout is missing, ambiguous, or invalid. A cycle also produces a partial-history notice. [Codex rollout lineage](https://github.com/openai/codex/blob/rust-v0.180.0/codex-rs/thread-store/src/local/rollout_lineage.rs)
 
 Each open transcript owns its read position and parsed state. The page and its update endpoint identify the transcript explicitly. A shared server indexes open transcripts by resolved rollout path. Opening the same file again reuses its reader and URL, and opening another file gives it its own reader and URL.
 
 Resolve the conversation name using the thread ID in the rollout header and the launcher's local Codex metadata. Read the SQLite name for paginated threads and use the session index for older histories or unavailable database metadata. The browser heading and tab use the same name, with “Codex transcript” as the default. The open transcript shares title checks across tabs and checks about every five seconds while a tab is polling.
 
-Build the thread list on request from the open transcript's Codex sessions directory. Read the session headers for thread IDs and starting working directories, resolve titles in bulk using the same precedence as the transcript, and order rows by rollout modification time like `--latest`. Selecting a row opens its rollout through the same transcript registry. The list and open routes serve the browser independently of how the picker is presented.
+Build the thread list on request from the open transcript's Codex sessions directory. Read the session headers for thread IDs and starting working directories, resolve titles in bulk using the same precedence as the transcript, and show one row per logical thread in the same order as `--latest`. Selecting a row resolves its current rollout through the same transcript registry. Files without a thread ID can still be opened by path. The list and open routes serve the browser independently of how the picker is presented.
 
 ## Browser updates and reading behavior
 

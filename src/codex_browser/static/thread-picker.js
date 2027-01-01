@@ -148,7 +148,8 @@
       const response = await fetch(link.href, {headers: {Accept: "application/json"}, signal});
       if (signal.aborted) return;
       if (response.status === 404) {
-        showStatus("This thread is unavailable. You can select another thread.");
+        const {detail} = await response.json();
+        if (!signal.aborted) showStatus(detail);
       } else if (response.ok) {
         const {url} = await response.json();
         if (!signal.aborted) window.location.assign(url);

@@ -563,6 +563,7 @@
   </dialog>
   <main>
     <header class="reader-header"><h1 id="transcript-title">{{ title }}</h1></header>
+    <p id="history-notice" role="status"{% if not history_notice %} hidden{% endif %}>{{ history_notice or '' }}</p>
     {% set newest_first = saved_settings.get("order") == "newest" %}
     <div id="transcript" data-order="{{ 'newest' if newest_first else 'oldest' }}"{% if updates_url %} data-updates-url="{{ updates_url }}" data-cursor="{{ cursor }}"{% endif %}>
       {% for turn in (turns | reverse if newest_first else turns) %}

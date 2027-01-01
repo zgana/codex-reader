@@ -262,6 +262,7 @@
   if (!transcript.dataset.updatesUrl) return;
   const updateStatus = document.getElementById("update-status");
   const heading = document.getElementById("transcript-title");
+  const historyNotice = document.getElementById("history-notice");
   const url = new URL(transcript.dataset.updatesUrl, window.location.href);
   const fragment = document.createElement("template");
   const toolRunTemplate = document.getElementById("tool-run-template");
@@ -369,14 +370,19 @@
       if (!response.ok) {
         throw new Error(`Update request failed (${response.status})`);
       }
-      const {cursor: nextCursor, entries, title} = await response.json();
+      const {cursor: nextCursor, entries, title, history_notice: notice} = await response.json();
       const titleChanged = typeof title === "string" && heading.textContent !== title;
-      if (entries.length || titleChanged) {
+      const noticeChanged = typeof notice === "string" && historyNotice.textContent !== notice;
+      if (entries.length || titleChanged || noticeChanged) {
         const follow = entries.length && isAtLatest();
         const update = () => {
           if (titleChanged) {
             heading.textContent = title;
             document.title = title;
+          }
+          if (noticeChanged) {
+            historyNotice.textContent = notice;
+            historyNotice.hidden = false;
           }
           entries.forEach(applyEntry);
         };
@@ -384,7 +390,7 @@
           update();
           jumpToLatest();
         } else {
-          if (titleChanged && !entries.length && page.scrollTop === 0) update();
+          if (!entries.length && page.scrollTop === 0) update();
           else preserveReadingPosition(update);
           updateJumpButton();
           updateReadingCursor();

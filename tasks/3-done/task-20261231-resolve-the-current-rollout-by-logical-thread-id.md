@@ -1,6 +1,6 @@
 # Resolve the current rollout by logical thread ID
 
-Use the logical thread identity to select the current rollout when Codex has created a continuation with a separate rollout ID. Use Codex's state index when it identifies the current file and define how selection works when that index is missing or stale. [Rollout compatibility review](../3-done/task-20261231-review-rollout-compatibility.md)
+Use the logical thread identity to select the current rollout when Codex has created a continuation with a separate rollout ID. Use Codex's state index when it identifies the current file and define how selection works when that index is missing or stale. [Rollout compatibility review](task-20261231-review-rollout-compatibility.md)
 
 ## Done when
 

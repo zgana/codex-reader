@@ -15,9 +15,10 @@ from fastapi import FastAPI, HTTPException, Query, Request
 from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse, Response
 from fastapi.staticfiles import StaticFiles
 
-from .discovery import resolve_session_rollout
+from .discovery import find_thread_rollout
 from .render import DEFAULT_TRANSCRIPT_TITLE, render_entry, render_transcript
 from .rollout import RolloutReader
+from .rollout_files import resolve_session_rollout
 from .settings import SettingsStore, is_supported_setting, state_directory
 from .thread_names import ThreadNames
 from .threads import list_threads
@@ -49,7 +50,7 @@ class _OpenTranscript:
         self.reader.read_appended()
         self.lock = Lock()
         self.thread_names = thread_names
-        self.sessions = thread_names.index_path.with_name("sessions")
+        self.sessions = thread_names.sessions
         self._title = DEFAULT_TRANSCRIPT_TITLE
         self._next_title_check = float("-inf")
 
@@ -142,6 +143,7 @@ def create_app(
                 cursor=len(reader.changes),
                 saved_settings=saved_settings,
                 settings_notice=settings_notice,
+                history_notice=reader.history_notice,
                 settings_url=app.url_path_for("save_settings"),
                 threads_url=app.url_path_for("thread_list", transcript_id=transcript_id),
             )
@@ -161,7 +163,11 @@ def create_app(
         for thread in list_threads(transcript.sessions, transcript.thread_names):
             relative = thread.path.relative_to(transcript.sessions).as_posix()
             try:
-                query = urlencode({"rollout": relative})
+                query = urlencode(
+                    {"thread_id": thread.thread_id}
+                    if thread.thread_id is not None
+                    else {"rollout": relative}
+                )
             except UnicodeEncodeError:
                 continue
             rows.append(
@@ -178,8 +184,24 @@ def create_app(
         return JSONResponse({"threads": rows}, headers=_NO_CACHE)
 
     @app.get("/transcripts/{transcript_id}/threads/open")
-    def open_thread(transcript_id: str, rollout: str, request: Request) -> Response:
+    def open_thread(
+        transcript_id: str,
+        request: Request,
+        rollout: str | None = None,
+        thread_id: str | None = None,
+    ) -> Response:
         transcript = find_transcript(transcript_id)
+        if (rollout is None) == (thread_id is None):
+            raise HTTPException(status_code=400, detail="Select one thread or rollout.")
+        if thread_id is not None:
+            try:
+                selected = find_thread_rollout(
+                    transcript.sessions, transcript.thread_names.database_path, thread_id
+                )
+                rollout = selected.relative_to(transcript.sessions).as_posix()
+            except ValueError as error:
+                raise HTTPException(status_code=404, detail=str(error).splitlines()[0]) from error
+        assert rollout is not None
         try:
             path = resolve_session_rollout(transcript.sessions, Path(rollout))
             opened_id = registry.open_rollout(path, thread_names=transcript.thread_names)
@@ -227,8 +249,15 @@ def create_app(
             ]
             cursor = len(reader.changes)
             title = transcript.current_title()
+            history_notice = reader.history_notice
         return JSONResponse(
-            {"cursor": cursor, "entries": updates, "title": title}, headers=_NO_CACHE
+            {
+                "cursor": cursor,
+                "entries": updates,
+                "title": title,
+                "history_notice": history_notice,
+            },
+            headers=_NO_CACHE,
         )
 
     return app

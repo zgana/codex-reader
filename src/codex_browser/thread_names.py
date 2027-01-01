@@ -10,8 +10,6 @@ from dataclasses import dataclass
 from itertools import batched
 from pathlib import Path
 
-from .discovery import codex_home_directory
-
 
 @dataclass(frozen=True)
 class ThreadNames:
@@ -23,9 +21,15 @@ class ThreadNames:
     @classmethod
     def from_environment(cls) -> ThreadNames:
         """Locate the session index and the Codex state database."""
-        home = codex_home_directory().absolute()
+        codex_home = os.environ.get("CODEX_HOME")
+        home = Path(codex_home).absolute() if codex_home else Path.home() / ".codex"
         sqlite_home = _sqlite_home(home)
         return cls(home / "session_index.jsonl", sqlite_home / "state_5.sqlite")
+
+    @property
+    def sessions(self) -> Path:
+        """Locate the rollouts alongside the session index."""
+        return self.index_path.with_name("sessions")
 
     def find(self, thread_id: str) -> str | None:
         """Find the same display name used when browsing threads."""
