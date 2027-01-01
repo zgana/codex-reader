@@ -1,6 +1,6 @@
 # Simplify browser entry updates
 
-Separate new entry insertion, updates to existing tool entries, and viewport preservation. Share the sort-direction insertion logic so streamed messages can gain their own update path. [Code cleanliness review](../3-done/task-20261231-assess-code-cleanliness.md)
+Separate new entry insertion, updates to existing tool entries, and viewport preservation. Share the sort-direction insertion logic so streamed messages can gain their own update path. [Code cleanliness review](task-20261231-assess-code-cleanliness.md)
 
 ## Done when
 

@@ -291,80 +291,100 @@
     updateReadingCursor();
   }
 
-  function updateToolParts(current, incoming) {
+  function toolPartKey(container, part, index) {
+    // A command can acquire a status in its summary. Match the full command
+    // at its original position so the disclosure survives that change.
+    if (part.classList.contains("tool-command")) {
+      return `command-${index}:${part.querySelector("pre > code").textContent}`;
+    }
+    // Each command body renders its headings and code blocks in fixed slots.
+    if (container.matches(".tool-command, .tool-commands")) return index;
+    return part.className || part.tagName;
+  }
+
+  function patchToolSummary(current, incoming) {
+    const previous = Array.from(current.childNodes);
+    const parts = Array.from(incoming.childNodes);
+    parts.forEach((part, index) => {
+      const existing = previous[index];
+      if (!existing) current.append(part);
+      else if (!existing.isEqualNode(part)) existing.replaceWith(part);
+    });
+    previous.slice(parts.length).forEach((part) => part.remove());
+  }
+
+  function patchToolPart(current, incoming) {
+    if (current.isEqualNode(incoming)) return current;
+    if (incoming.matches(".tool-raw, .tool-script, .tool-commands, .tool-command")) {
+      patchToolParts(current, incoming);
+      return current;
+    }
+    if (incoming.tagName === "SUMMARY") {
+      patchToolSummary(current, incoming);
+      return current;
+    }
+    current.replaceWith(incoming);
+    return incoming;
+  }
+
+  function patchToolParts(current, incoming) {
     // Match the named sections so a completion can add details without closing
     // the user's folds or rebuilding an unchanged diff.
-    const key = (part) => part.className || part.tagName;
-    const previous = new Map(Array.from(current.children, (part) => [key(part), part]));
+    const previous = new Map(Array.from(current.children, (part, index) => [
+      toolPartKey(current, part, index), part,
+    ]));
+    const parts = Array.from(incoming.children);
     let before = null;
-    for (const part of Array.from(incoming.children).reverse()) {
-      const existing = previous.get(key(part));
-      previous.delete(key(part));
-      if (!existing) {
-        current.insertBefore(part, before);
-        before = part;
-      } else if (part.matches(".tool-raw, .tool-script")) {
-        updateToolParts(existing, part);
-        before = existing;
-      } else {
-        if (part.classList.contains("tool-commands")) {
-          const folds = existing.querySelectorAll(".tool-command");
-          part.querySelectorAll(".tool-command").forEach((fold, index) => {
-            const oldFold = folds[index];
-            if (oldFold?.firstElementChild.isEqualNode(fold.firstElementChild)) {
-              fold.open = oldFold.open;
-            }
-          });
-        }
-        if (existing.isEqualNode(part)) {
-          before = existing;
-        } else if (part.tagName === "SUMMARY") {
-          existing.replaceChildren(...part.childNodes);
-          before = existing;
-        } else {
-          existing.replaceWith(part);
-          before = part;
-        }
-      }
+    for (let index = parts.length - 1; index >= 0; index--) {
+      const part = parts[index];
+      const key = toolPartKey(incoming, part, index);
+      const existing = previous.get(key);
+      previous.delete(key);
+      before = existing ? patchToolPart(existing, part) : current.insertBefore(part, before);
     }
     previous.forEach((part) => part.remove());
   }
 
-  function applyEntry({turn_id, entry_id, html}) {
-    fragment.innerHTML = html;
-    const existing = document.getElementById(entry_id);
-    if (existing) {
-      updateToolParts(existing, fragment.content.firstElementChild);
-      return;
-    }
+  function insertAtNewestEdge(container, entry, newest, after = null) {
+    if (!newest) container.append(entry);
+    else if (after) after.after(entry);
+    else container.prepend(entry);
+  }
 
-    let turn = document.getElementById(turn_id);
+  function insertEntry(turnId, entry, newest) {
+    let turn = document.getElementById(turnId);
     if (!turn) {
       turn = document.createElement("div");
       turn.className = "turn";
-      turn.id = turn_id;
-      if (newestFirst()) transcript.prepend(turn);
-      else transcript.append(turn);
+      turn.id = turnId;
+      insertAtNewestEdge(transcript, turn, newest);
     }
-    if (fragment.content.firstElementChild.classList.contains("tool-call")) {
-      let run = newestFirst() ? turn.firstElementChild : turn.lastElementChild;
-      if (!run?.classList.contains("tool-run")) {
-        run = toolRunTemplate.content.firstElementChild.cloneNode(true);
-        if (newestFirst()) turn.prepend(run);
-        else turn.append(run);
-      }
-      if (newestFirst()) run.firstElementChild.after(fragment.content);
-      else run.append(fragment.content);
-      const count = run.childElementCount - 1;
-      const summary = run.firstElementChild;
-      summary.textContent = `${count} tool calls`;
-      summary.hidden = count < 3;
-    } else if (newestFirst()) {
-      turn.prepend(fragment.content);
-    } else {
-      turn.append(fragment.content);
+    if (!entry.classList.contains("tool-call")) {
+      insertAtNewestEdge(turn, entry, newest);
+      return;
     }
-    document.getElementById("empty-transcript")?.remove();
+    let run = newest ? turn.firstElementChild : turn.lastElementChild;
+    if (!run?.classList.contains("tool-run")) {
+      run = toolRunTemplate.content.firstElementChild.cloneNode(true);
+      insertAtNewestEdge(turn, run, newest);
+    }
+    const summary = run.firstElementChild;
+    insertAtNewestEdge(run, entry, newest, summary);
+    const count = run.childElementCount - 1;
+    summary.textContent = `${count} tool calls`;
+    summary.hidden = count < 3;
+  }
+
+  function applyEntry({turn_id, entry_id, html}, newest) {
+    fragment.innerHTML = html;
+    const incoming = fragment.content.firstElementChild;
+    const existing = document.getElementById(entry_id);
+    if (!existing) {
+      insertEntry(turn_id, incoming, newest);
+      document.getElementById("empty-transcript")?.remove();
+    } else if (existing.matches(".tool-call") && incoming.matches(".tool-call")) {
+      patchToolParts(existing, incoming);
+    }
   }
 
   function replacementAnchor(previous) {
@@ -390,6 +410,50 @@
     turnStatus.textContent = turnLabels[state] ?? "";
   }
 
+  function updateReadingView(update, entriesChanged, replace) {
+    if (entriesChanged && isAtLatest()) {
+      update();
+      jumpToLatest();
+      return;
+    }
+    if (!entriesChanged && page.scrollTop === 0) {
+      update();
+    } else if (!preserveReadingPosition(update, replace ? replacementAnchor : undefined) && replace) {
+      jumpToLatest();
+      return;
+    }
+    updateJumpButton();
+    updateReadingCursor();
+  }
+
+  function applyTranscriptUpdate({replacement, entries, title, history_notice: notice}) {
+    const replace = typeof replacement === "string";
+    const entriesChanged = replace || entries.length > 0;
+    const titleChanged = typeof title === "string" && heading.textContent !== title;
+    const noticeChanged = historyNotice.textContent !== (notice ?? "");
+    if (!entriesChanged && !titleChanged && !noticeChanged) return;
+
+    updateReadingView(() => {
+      if (titleChanged) {
+        heading.textContent = title;
+        document.title = title;
+      }
+      if (noticeChanged) {
+        historyNotice.textContent = notice ?? "";
+        historyNotice.hidden = !notice;
+      }
+      if (replace) {
+        fragment.innerHTML = replacement;
+        transcript.replaceChildren(fragment.content);
+        transcript.dataset.order = "oldest";
+        applyOrder();
+      } else {
+        const newest = newestFirst();
+        entries.forEach((entry) => applyEntry(entry, newest));
+      }
+    }, entriesChanged, replace);
+  }
+
   async function poll() {
     try {
       url.searchParams.set("after", cursor);
@@ -398,54 +462,12 @@
       if (!response.ok) {
         throw new Error(`Update request failed (${response.status})`);
       }
-      const {
-        cursor: nextCursor, revision: nextRevision, replacement, entries, title,
-        history_notice: notice, turn_status: state,
-      } = await response.json();
-      const replace = typeof replacement === "string";
-      const titleChanged = typeof title === "string" && heading.textContent !== title;
-      const noticeChanged = historyNotice.textContent !== (notice ?? "");
-      if (replace || entries.length || titleChanged || noticeChanged) {
-        const follow = (replace || entries.length) && isAtLatest();
-        const update = () => {
-          if (titleChanged) {
-            heading.textContent = title;
-            document.title = title;
-          }
-          if (noticeChanged) {
-            historyNotice.textContent = notice ?? "";
-            historyNotice.hidden = !notice;
-          }
-          if (replace) {
-            fragment.innerHTML = replacement;
-            transcript.replaceChildren(fragment.content);
-            transcript.dataset.order = "oldest";
-            applyOrder();
-          } else {
-            entries.forEach(applyEntry);
-          }
-        };
-        if (follow) {
-          update();
-          jumpToLatest();
-        } else if (replace) {
-          if (preserveReadingPosition(update, replacementAnchor)) {
-            updateJumpButton();
-            updateReadingCursor();
-          } else {
-            jumpToLatest();
-          }
-        } else {
-          if (!entries.length && page.scrollTop === 0) update();
-          else preserveReadingPosition(update);
-          updateJumpButton();
-          updateReadingCursor();
-        }
-      }
-      cursor = nextCursor;
-      revision = nextRevision;
+      const update = await response.json();
+      applyTranscriptUpdate(update);
+      cursor = update.cursor;
+      revision = update.revision;
       updateStatus.hidden = true;
-      updateTurnStatus(state);
+      updateTurnStatus(update.turn_status);
     } catch {
       updateTurnStatus("idle");
       updateStatus.hidden = false;
