@@ -7,7 +7,7 @@ Show the complete available conversation when a Codex turn is interrupted and re
 1. [Resolve the current rollout by logical thread ID](../3-done/task-20261231-resolve-the-current-rollout-by-logical-thread-id.md)
 2. [Replay bounded rollout ancestry](../3-done/task-20261231-replay-bounded-rollout-ancestry.md)
 3. [Handle rollout changes in an open transcript](../3-done/task-20261231-handle-rollout-changes-in-an-open-transcript.md)
-4. [Read compressed rollout history](../1-todo/task-20261231-read-compressed-rollout-history.md)
+4. [Read compressed rollout history](../3-done/task-20261231-read-compressed-rollout-history.md)
 5. [Recover from malformed and unterminated rollout records](../1-todo/task-20261231-recover-from-malformed-and-unterminated-rollout-records.md)
 6. [Show when a turn is in progress](../1-todo/task-20261231-show-when-a-turn-is-in-progress.md)
 7. [Simplify browser entry updates](../1-todo/task-20261231-simplify-browser-entry-updates.md)

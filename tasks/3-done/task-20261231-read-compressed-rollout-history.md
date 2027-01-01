@@ -1,6 +1,6 @@
 # Read compressed rollout history
 
-Support saved `.jsonl.zst` rollouts as direct inputs and as files discovered for a logical thread. Read compressed ancestors using the same lineage rules as uncompressed files. [Rollout compatibility review](../3-done/task-20261231-review-rollout-compatibility.md)
+Support saved `.jsonl.zst` rollouts as direct inputs and as files discovered for a logical thread. Read compressed ancestors using the same lineage rules as uncompressed files. [Rollout compatibility review](task-20261231-review-rollout-compatibility.md)
 
 ## Done when
 

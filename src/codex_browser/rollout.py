@@ -3,15 +3,25 @@
 import json
 from collections.abc import Iterator
 from dataclasses import dataclass
-from os import fsencode, fstat
+from os import fsencode
 from pathlib import Path, PurePath, PurePosixPath, PureWindowsPath
+from sys import maxsize
 from typing import Any, BinaryIO
 from urllib.parse import quote_from_bytes
 
 from .commands import RecordedCommand, command_results, recorded_commands
 from .completions import completed_tool
 from .patches import patch_output, recorded_patch
-from .rollout_files import resolve_session_rollout, rollout_id, rollout_paths
+from .rollout_files import (
+    CompressedRolloutError,
+    is_compressed_rollout,
+    is_session_rollout,
+    open_rollout_stream,
+    plain_rollout_path,
+    resolve_session_rollout,
+    rollout_id,
+    rollout_paths,
+)
 from .transcript import Message, ToolActivity, Turn
 
 _MAX_HEADER_BYTES = 512 * 1024
@@ -99,7 +109,7 @@ def read_session_header(path: Path) -> SessionMetadata:
 
     Bound the read so a large first record only affects the available metadata.
     """
-    with path.open("rb") as source:
+    with open_rollout_stream(path) as source:
         line = source.readline(_MAX_HEADER_BYTES)
     if len(line) == _MAX_HEADER_BYTES and not line.endswith(b"\n"):
         return SessionMetadata()
@@ -137,14 +147,16 @@ class _PendingToolCall:
 class RolloutReader:
     """Replay inherited history and follow writes to the selected rollout.
 
-    Hold the last partial line as bytes so a write split inside a UTF-8 character
-    can finish on a later read. Open the file only while reading it.
+    Hold partial lines from a growing file until the next read. A compressed
+    archive is saved history, so decode it once and reuse its parsed contents.
     """
 
     def __init__(self, path: str | Path) -> None:
         self.changes: list[EntryChange] = []
         self.history_notice: str | None = None
         self._path = Path(path)
+        self._compressed = is_compressed_rollout(self._path)
+        self._finished = False
         self._parser = _RolloutParser(self._path)
         self._initialized = False
         self._offset = 0
@@ -165,11 +177,14 @@ class RolloutReader:
         self._read()
 
     def _read(self, *, saved: bool = False) -> None:
-        with self._path.open("rb") as source:
-            source.seek(self._offset)
+        if self._finished:
+            return
+        with open_rollout_stream(self._path) as source:
+            if self._offset:
+                source.seek(self._offset)
             for appended in source:
                 line = self._partial_line + appended
-                if saved or line.endswith(b"\n"):
+                if saved or self._compressed or line.endswith(b"\n"):
                     if not self._initialized:
                         header = SessionMetadata.from_record(_decode_record(self._path, 1, line))
                         self._read_history(header)
@@ -181,6 +196,7 @@ class RolloutReader:
                 else:
                     self._partial_line = line
                 self._offset += len(appended)
+        self._finished = self._compressed
 
     def _read_history(self, header: SessionMetadata) -> None:
         """Read ancestor prefixes once and keep later ranges if an older one fails."""
@@ -200,7 +216,7 @@ class RolloutReader:
     def _read_prefix(self, prefix: _HistoryPrefix) -> None:
         """Apply records only when their byte and ordinal bounds agree."""
         self._parser.start_segment(prefix.path)
-        with prefix.path.open("rb") as source:
+        with open_rollout_stream(prefix.path) as source:
             for line, ordinal in prefix.records(source):
                 if (change := self._parser.read_line(line, ordinal=ordinal)) is not None:
                     self.changes.append(change)
@@ -216,11 +232,11 @@ class _HistoryPrefix:
     byte_offset: int
 
     def records(self, source: BinaryIO) -> Iterator[tuple[bytes, int]]:
-        """Stop at the recorded byte offset without reading the abandoned tail."""
+        """Stop at the recorded offset in the decoded JSONL stream."""
         remaining = self.byte_offset
-        if self.start_ordinal < self.end_ordinal and remaining <= fstat(source.fileno()).st_size:
+        if self.start_ordinal < self.end_ordinal:
             for ordinal in range(self.start_ordinal, self.end_ordinal):
-                line = source.readline(remaining)
+                line = source.readline(min(remaining, maxsize))
                 if not line.endswith(b"\n"):
                     break
                 remaining -= len(line)
@@ -245,30 +261,37 @@ def _history_prefixes(
         for candidate in rollout_paths(directory, recursive=root is not None)
     ]
     prefixes = []
-    seen = {path}
+    seen = {plain_rollout_path(path)}
     while base is not None:
         if base.rollout_id is None or base.end_ordinal is None or base.byte_offset is None:
             return prefixes, "Partial history. Invalid history cutoff in the continuation header."
         matches: dict[Path, SessionMetadata] = {}
+        compressed_error = None
         suffixes = (f"-{base.rollout_id}.jsonl", f"_{base.rollout_id}.jsonl")
         for directory, candidate in paths:
-            if not candidate.name.endswith(suffixes):
+            if not plain_rollout_path(candidate).name.endswith(suffixes):
                 continue
             try:
                 source = resolve_session_rollout(directory, candidate.relative_to(directory))
                 session = read_session_header(source)
+            except CompressedRolloutError as error:
+                compressed_error = error
             except OSError, ValueError, RecursionError:
                 continue
-            if rollout_id(source, session.thread_id) == base.rollout_id:
-                matches[source] = session
+            else:
+                if rollout_id(source, session.thread_id) == base.rollout_id:
+                    matches[source] = session
         if not matches:
+            if compressed_error is not None:
+                return prefixes, f"Partial history. {compressed_error}"
             return prefixes, f"Partial history. Missing source rollout {base.rollout_id}."
         if len(matches) > 1:
             return prefixes, f"Partial history. Multiple source rollouts match {base.rollout_id}."
         ancestor, session = next(iter(matches.items()))
-        if ancestor in seen:
+        identity = plain_rollout_path(ancestor)
+        if identity in seen:
             return [], f"Partial history. Cycle in rollout ancestry at {ancestor.name}."
-        seen.add(ancestor)
+        seen.add(identity)
         parent = session.history_base
         start = parent.end_ordinal if parent is not None else 0
         if start is None:
@@ -301,8 +324,9 @@ class _RolloutParser:
         self._path = path
         self._line_number = 0
         self._source_prefix = ""
-        if path.match("rollout-*.jsonl"):
-            filename = quote_from_bytes(fsencode(path.stem.removeprefix("rollout-")), safe="")
+        if is_session_rollout(path):
+            stem = plain_rollout_path(path).stem.removeprefix("rollout-")
+            filename = quote_from_bytes(fsencode(stem), safe="")
             self._source_prefix = f"{filename}-"
         self._turn: Turn | None = None
         self._marked_turn = False

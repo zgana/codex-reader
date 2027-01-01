@@ -18,7 +18,7 @@ from fastapi.staticfiles import StaticFiles
 from .discovery import find_thread_rollout
 from .render import DEFAULT_TRANSCRIPT_TITLE, render_entry, render_transcript, render_turns
 from .rollout import RolloutReader
-from .rollout_files import resolve_session_rollout
+from .rollout_files import CompressedRolloutError, resolve_session_rollout
 from .settings import SettingsStore, is_supported_setting, state_directory
 from .thread_names import ThreadNames
 from .threads import list_threads
@@ -248,6 +248,8 @@ def create_app(
             opened_id = registry.open_rollout(
                 path, thread_names=transcript.thread_names, thread_id=thread_id
             )
+        except CompressedRolloutError as error:
+            raise HTTPException(status_code=404, detail=str(error)) from error
         except (OSError, ValueError, RecursionError) as error:
             raise HTTPException(status_code=404, detail="This thread is unavailable.") from error
 

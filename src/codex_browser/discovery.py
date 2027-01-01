@@ -9,7 +9,13 @@ from pathlib import Path
 from stat import S_ISREG
 
 from .rollout import SessionMetadata, read_session_header
-from .rollout_files import resolve_session_rollout, rollout_id, rollout_paths
+from .rollout_files import (
+    CompressedRolloutError,
+    plain_rollout_path,
+    resolve_session_rollout,
+    rollout_id,
+    rollout_paths,
+)
 from .thread_names import ThreadNames
 
 
@@ -61,7 +67,7 @@ def find_thread_rollout(sessions: Path, database_path: Path, thread_id: str) -> 
             candidate
             for candidate in candidates
             if (candidate.session is None or candidate.session.thread_id is None)
-            and candidate.path.name.endswith(suffix)
+            and plain_rollout_path(candidate.path).name.endswith(suffix)
         ]
     if not matches:
         raise ValueError(f"No rollout found for thread {thread_id!r} under {sessions}.")
@@ -130,7 +136,7 @@ def _choose(
     if indexed is not None:
         for candidate in tips:
             try:
-                if candidate.path.resolve(strict=True) == indexed:
+                if plain_rollout_path(candidate.path.resolve(strict=True)) == indexed:
                     return _RolloutChoice(candidate)
             except OSError, ValueError, RecursionError:
                 continue
@@ -158,6 +164,9 @@ def _scan(sessions: Path) -> Iterator[RolloutCandidate]:
             continue
         try:
             session = read_session_header(source)
+        except CompressedRolloutError:
+            # Leave a path-based picker row that can report the decode error on open.
+            session = SessionMetadata()
         except OSError, ValueError, RecursionError:
             session = None
         yield RolloutCandidate(path, info.st_mtime_ns, session)
@@ -179,7 +188,7 @@ def _indexed_paths(database_path: Path, thread_ids: Collection[str]) -> dict[str
                 for thread_id, path in rows:
                     if isinstance(path, str):
                         try:
-                            paths[thread_id] = Path(path).resolve(strict=True)
+                            paths[thread_id] = plain_rollout_path(Path(path).resolve())
                         except OSError, ValueError, RecursionError:
                             continue
     except sqlite3.Error:

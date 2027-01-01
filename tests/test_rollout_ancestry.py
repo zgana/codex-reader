@@ -17,6 +17,7 @@ from typer.testing import CliRunner
 from codex_browser.cli import app
 from codex_browser.discovery import find_latest_rollout, find_rollout
 from codex_browser.rollout import RolloutReader, parse_rollout
+from codex_browser.rollout_files import CompressedRolloutError, open_rollout_stream
 from codex_browser.server import TranscriptRegistry, create_app
 
 THREAD = "00000000-0000-0000-0000-000000000001"
@@ -112,6 +113,15 @@ class RolloutAncestryTests(TestCase):
                 "CREATE TABLE IF NOT EXISTS threads (id TEXT PRIMARY KEY, rollout_path TEXT)"
             )
             db.execute("INSERT OR REPLACE INTO threads VALUES (?, ?)", (THREAD, str(path)))
+
+    def compress_rollout(self, path: Path) -> Path:
+        try:
+            from compression import zstd
+        except ImportError:
+            self.skipTest("Python lacks Zstandard support")
+        archive = path.with_suffix(".jsonl.zst")
+        archive.write_bytes(zstd.compress(path.read_bytes()))
+        return archive
 
     def assert_retried_page(self, page: str) -> None:
         self.assertIn("Earlier prompt", page)
@@ -319,3 +329,105 @@ class RolloutAncestryTests(TestCase):
         reader.read_appended()
         self.assertIn("Partial history. Cycle in rollout ancestry", reader.history_notice)
         self.assertEqual(len(reader.turns), 1)
+
+    def test_discovery_and_picker_open_a_compressed_only_rollout(self) -> None:
+        self.retry.unlink()
+        archive = self.compress_rollout(self.first)
+        self.assertEqual(parse_rollout(archive), parse_rollout(self.first))
+        self.assertEqual(find_rollout(THREAD), self.first)
+        self.assertEqual(find_latest_rollout(), self.first)
+
+        reader_app = create_app(archive, settings_path=self.home / "settings.sqlite3")
+        status, page = asyncio.run(get(reader_app, "/"))
+        self.assertEqual(status, 200)
+        thread_url = page.split('data-threads-url="', 1)[1].split('"', 1)[0]
+        status, body = asyncio.run(get(reader_app, thread_url))
+        self.assertEqual(status, 200)
+        (row,) = json.loads(body)["threads"]
+        self.assertTrue(row["rollout"].endswith(self.first.name))
+
+        self.first.unlink()
+        self.assertEqual(find_rollout(THREAD), archive)
+        self.assertEqual(find_latest_rollout(), archive)
+        for args in (["--file", str(archive)], ["--thread", THREAD], ["--latest"]):
+            with self.subTest(args=args), patch("codex_browser.cli.ReaderServer") as server:
+                result = CliRunner().invoke(app, [*args, "--no-open"], catch_exceptions=False)
+                self.assertEqual(result.exit_code, 0, result.output)
+                status, page = asyncio.run(get(server.call_args.args[0], "/"))
+                self.assertEqual(status, 200)
+                self.assertIn("Earlier prompt", page)
+                self.assertIn("Abandoned reply", page)
+
+        status, body = asyncio.run(get(reader_app, thread_url))
+        self.assertEqual(status, 200)
+        (row,) = json.loads(body)["threads"]
+        self.assertEqual(row["thread_id"], THREAD)
+        self.assertTrue(row["rollout"].endswith(archive.name))
+        status, body = asyncio.run(get(reader_app, row["url"]))
+        self.assertEqual(status, 200)
+        status, page = asyncio.run(get(reader_app, json.loads(body)["url"]))
+        self.assertEqual(status, 200)
+        self.assertIn("Earlier prompt", page)
+
+    def test_compressed_ancestor_uses_decoded_byte_cutoff_and_keeps_ids(self) -> None:
+        expected = parse_rollout(self.retry)
+        archive = self.compress_rollout(self.first)
+        self.assertLess(archive.stat().st_size, len(self.prefix))
+        self.assertEqual(parse_rollout(self.retry), expected)
+        self.first.unlink()
+        self.assertEqual(find_rollout(THREAD), self.retry)
+        self.assertEqual(parse_rollout(self.retry), expected)
+        compressed_tip = self.compress_rollout(self.retry)
+        reader_app = create_app(compressed_tip, settings_path=self.home / "settings.sqlite3")
+        status, page = asyncio.run(get(reader_app, "/"))
+        self.assertEqual(status, 200)
+        self.assert_retried_page(page)
+        self.assertNotIn("Partial history", page)
+
+    def test_index_matches_a_compressed_sibling_of_the_indexed_path(self) -> None:
+        self.index(self.retry)
+        archive = self.compress_rollout(self.retry)
+        self.retry.unlink()
+        other = self.rollout_path("31", f"{THREAD}_{NEXT}")
+        other.write_bytes(header(3, self.base) + message(4, "Another retry"))
+        self.assertEqual(find_rollout(THREAD), archive)
+        self.assertEqual(find_latest_rollout(), archive)
+
+    def test_unreadable_compressed_archive_reports_its_path(self) -> None:
+        archive = self.compress_rollout(self.first)
+        valid = archive.read_bytes()
+        for data in (b"invalid frame", valid[:-1]):
+            with self.subTest(data_length=len(data)):
+                archive.write_bytes(data)
+                with self.assertRaises(CompressedRolloutError) as error:
+                    parse_rollout(archive)
+                self.assertIn(str(archive), str(error.exception))
+                result = CliRunner().invoke(app, ["--file", str(archive), "--no-open"])
+                self.assertNotEqual(result.exit_code, 0)
+                self.assertIn("Cannot read compressed rollout", result.output)
+
+        self.first.unlink()
+        reader_app = create_app(self.retry, settings_path=self.home / "settings.sqlite3")
+        status, page = asyncio.run(get(reader_app, "/"))
+        self.assertEqual(status, 200)
+        self.assertIn("Partial history. Cannot read compressed rollout", page)
+        self.assertIn(archive.name, page)
+        thread_url = page.split('data-threads-url="', 1)[1].split('"', 1)[0]
+        status, body = asyncio.run(get(reader_app, thread_url))
+        self.assertEqual(status, 200)
+        row = next(
+            row for row in json.loads(body)["threads"] if row["rollout"].endswith(archive.name)
+        )
+        status, body = asyncio.run(get(reader_app, row["url"]))
+        self.assertEqual(status, 404)
+        self.assertIn("Cannot read compressed rollout", json.loads(body)["detail"])
+
+    def test_compressed_history_is_decoded_once_for_polling(self) -> None:
+        archive = self.compress_rollout(self.first)
+        reader = RolloutReader(archive)
+        with patch(
+            "codex_browser.rollout.open_rollout_stream", wraps=open_rollout_stream
+        ) as open_stream:
+            reader.read_appended()
+            reader.read_appended()
+            open_stream.assert_called_once_with(archive)
