@@ -105,6 +105,7 @@ def render_transcript(
     title: str = DEFAULT_TRANSCRIPT_TITLE,
     updates_url: str | None = None,
     cursor: int = 0,
+    revision: int = 0,
     saved_settings: dict[str, str | None] | None = None,
     settings_notice: str | None = None,
     history_notice: str | None = None,
@@ -117,6 +118,7 @@ def render_transcript(
         title=title,
         updates_url=updates_url,
         cursor=cursor,
+        revision=revision,
         setting_options=SETTING_OPTIONS,
         saved_settings=saved_settings or {},
         settings_notice=settings_notice,
@@ -129,3 +131,9 @@ def render_transcript(
 def render_entry(entry: Message | ToolActivity) -> str:
     """Render one entry using the same markup as the initial transcript."""
     return _environment.get_template("entry.html").render(entry=entry)
+
+
+def render_turns(turns: Sequence[Turn]) -> str:
+    """Render a replacement transcript in chronological order for the browser."""
+    template = _environment.get_template("turns.html")
+    return template.module.render_turns(turns, False)

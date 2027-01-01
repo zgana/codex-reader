@@ -16,7 +16,7 @@ from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse, Resp
 from fastapi.staticfiles import StaticFiles
 
 from .discovery import find_thread_rollout
-from .render import DEFAULT_TRANSCRIPT_TITLE, render_entry, render_transcript
+from .render import DEFAULT_TRANSCRIPT_TITLE, render_entry, render_transcript, render_turns
 from .rollout import RolloutReader
 from .rollout_files import resolve_session_rollout
 from .settings import SettingsStore, is_supported_setting, state_directory
@@ -24,6 +24,7 @@ from .thread_names import ThreadNames
 from .threads import list_threads
 
 _NO_CACHE = {"Cache-Control": "no-store"}
+_SOURCE_CHECK_INTERVAL = 5.0
 _TITLE_CHECK_INTERVAL = 5.0
 
 
@@ -43,21 +44,47 @@ class ReaderServer(uvicorn.Server):
 
 
 class _OpenTranscript:
-    """Keep a rollout's reader and change log consistent across requests."""
+    """Share the reader and source checks across tabs viewing the same history."""
 
-    def __init__(self, path: Path, thread_names: ThreadNames) -> None:
+    def __init__(self, path: Path, thread_names: ThreadNames, thread_id: str | None) -> None:
         self.reader = RolloutReader(path)
         self.reader.read_appended()
         self.lock = Lock()
         self.thread_names = thread_names
         self.sessions = thread_names.sessions
+        self.revision = 0
+        self._path = path
+        self._thread_id = thread_id
+        self._next_source_check = monotonic() + _SOURCE_CHECK_INTERVAL
         self._title = DEFAULT_TRANSCRIPT_TITLE
         self._next_title_check = float("-inf")
+
+    def refresh(self, *, check_source: bool = False) -> None:
+        """Read new records and replace the reader when the logical thread moves."""
+        now = monotonic()
+        if self._thread_id is not None and (check_source or now >= self._next_source_check):
+            self._next_source_check = now + _SOURCE_CHECK_INTERVAL
+            try:
+                path = find_thread_rollout(
+                    self.sessions, self.thread_names.database_path, self._thread_id
+                ).resolve()
+            except OSError, ValueError, RecursionError:
+                # A continuation can temporarily leave the current path unresolved.
+                path = self._path
+            if path != self._path:
+                reader = RolloutReader(path)
+                reader.read_appended()
+                if reader.thread_id == self._thread_id:
+                    self.reader = reader
+                    self._path = path
+                    self.revision += 1
+                    return
+        self.reader.read_appended()
 
     def current_title(self) -> str:
         """Check for a title change at most once per interval across open tabs."""
         now = monotonic()
-        thread_id = self.reader.thread_id
+        thread_id = self._thread_id or self.reader.thread_id
         if thread_id is not None and now >= self._next_title_check:
             self._title = self.thread_names.find(thread_id) or DEFAULT_TRANSCRIPT_TITLE
             self._next_title_check = now + _TITLE_CHECK_INTERVAL
@@ -65,29 +92,37 @@ class _OpenTranscript:
 
 
 class TranscriptRegistry:
-    """Reuse the same transcript ID and reader for each resolved rollout path."""
+    """Share a URL for each logical thread or explicitly selected rollout file."""
 
     def __init__(self) -> None:
-        self._ids_by_path: dict[Path, str] = {}
+        self._ids_by_source: dict[Path | tuple[ThreadNames, str], str] = {}
         self._transcripts: dict[str, _OpenTranscript] = {}
         self._lock = Lock()
 
-    def open_rollout(self, rollout_path: Path, *, thread_names: ThreadNames | None = None) -> str:
+    def open_rollout(
+        self,
+        rollout_path: Path,
+        *,
+        thread_names: ThreadNames | None = None,
+        thread_id: str | None = None,
+    ) -> str:
         """Open a rollout and return its ID for page and update URLs.
 
         Read before registering so open failures reach the caller. Read outside
         the registry lock so existing transcripts can still respond. If two
-        callers open the same path together, both use the first registered ID.
+        callers open the same source together, both use the first registered ID.
         """
         path = rollout_path.resolve()
+        names = thread_names or ThreadNames.from_environment()
+        source = (names, thread_id) if thread_id is not None else path
         with self._lock:
-            existing_id = self._ids_by_path.get(path)
+            existing_id = self._ids_by_source.get(source)
         if existing_id is not None:
             return existing_id
 
-        transcript = _OpenTranscript(path, thread_names or ThreadNames.from_environment())
+        transcript = _OpenTranscript(path, names, thread_id)
         with self._lock:
-            transcript_id = self._ids_by_path.setdefault(path, uuid4().hex)
+            transcript_id = self._ids_by_source.setdefault(source, uuid4().hex)
             self._transcripts.setdefault(transcript_id, transcript)
             return transcript_id
 
@@ -97,10 +132,10 @@ class TranscriptRegistry:
             return self._transcripts.get(transcript_id)
 
 
-def _refresh(reader: RolloutReader) -> None:
+def _refresh(transcript: _OpenTranscript, *, check_source: bool = False) -> None:
     """Read new records and report read failures to the browser."""
     try:
-        reader.read_appended()
+        transcript.refresh(check_source=check_source)
     except (OSError, ValueError) as error:
         raise HTTPException(status_code=503, detail=str(error)) from error
 
@@ -108,6 +143,7 @@ def _refresh(reader: RolloutReader) -> None:
 def create_app(
     rollout_path: Path | None = None,
     *,
+    thread_id: str | None = None,
     transcripts: TranscriptRegistry | None = None,
     settings_path: Path | None = None,
 ) -> FastAPI:
@@ -118,7 +154,11 @@ def create_app(
     """
     registry = transcripts if transcripts is not None else TranscriptRegistry()
     settings = SettingsStore(settings_path or state_directory() / "settings.sqlite3")
-    selected_id = registry.open_rollout(rollout_path) if rollout_path is not None else None
+    selected_id = (
+        registry.open_rollout(rollout_path, thread_id=thread_id)
+        if rollout_path is not None
+        else None
+    )
     app = FastAPI(openapi_url=None)
     app.mount("/static", StaticFiles(directory=Path(__file__).with_name("static")), name="static")
 
@@ -133,14 +173,15 @@ def create_app(
         transcript = find_transcript(transcript_id)
         saved_settings, settings_notice = settings.read()
         with transcript.lock:
+            _refresh(transcript, check_source=True)
             reader = transcript.reader
-            _refresh(reader)
             url = app.url_path_for("transcript_updates", transcript_id=transcript_id)
             page = render_transcript(
                 reader.turns,
                 title=transcript.current_title(),
                 updates_url=url,
                 cursor=len(reader.changes),
+                revision=transcript.revision,
                 saved_settings=saved_settings,
                 settings_notice=settings_notice,
                 history_notice=reader.history_notice,
@@ -204,7 +245,9 @@ def create_app(
         assert rollout is not None
         try:
             path = resolve_session_rollout(transcript.sessions, Path(rollout))
-            opened_id = registry.open_rollout(path, thread_names=transcript.thread_names)
+            opened_id = registry.open_rollout(
+                path, thread_names=transcript.thread_names, thread_id=thread_id
+            )
         except (OSError, ValueError, RecursionError) as error:
             raise HTTPException(status_code=404, detail="This thread is unavailable.") from error
 
@@ -227,18 +270,28 @@ def create_app(
             ) from error
 
     @app.get("/transcripts/{transcript_id}/updates")
-    def transcript_updates(transcript_id: str, after: Annotated[int, Query(ge=0)]) -> JSONResponse:
+    def transcript_updates(
+        transcript_id: str,
+        after: Annotated[int, Query(ge=0)],
+        revision: Annotated[int, Query(ge=0)] = 0,
+    ) -> JSONResponse:
         transcript = find_transcript(transcript_id)
         with transcript.lock:
+            _refresh(transcript)
             reader = transcript.reader
-            if after > len(reader.changes):
-                raise HTTPException(
-                    status_code=400, detail="Update cursor is ahead of this transcript."
-                )
-            _refresh(reader)
-            # A client may have missed both the call and its result. Keep the
-            # call's position and send its latest contents once.
-            changes = {change.entry.id: change for change in reader.changes[after:]}
+            current_revision = transcript.revision
+            changes = {}
+            replacement = None
+            if revision != current_revision:
+                replacement = render_turns(reader.turns)
+            else:
+                if after > len(reader.changes):
+                    raise HTTPException(
+                        status_code=400, detail="Update cursor is ahead of this transcript."
+                    )
+                # A client may have missed both the call and its result. Keep
+                # the call's position and send its latest contents once.
+                changes = {change.entry.id: change for change in reader.changes[after:]}
             updates = [
                 {
                     "turn_id": change.turn_id,
@@ -253,6 +306,8 @@ def create_app(
         return JSONResponse(
             {
                 "cursor": cursor,
+                "revision": current_revision,
+                "replacement": replacement,
                 "entries": updates,
                 "title": title,
                 "history_notice": history_notice,

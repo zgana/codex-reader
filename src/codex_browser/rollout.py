@@ -3,9 +3,10 @@
 import json
 from collections.abc import Iterator
 from dataclasses import dataclass
-from os import fstat
+from os import fsencode, fstat
 from pathlib import Path, PurePath, PurePosixPath, PureWindowsPath
 from typing import Any, BinaryIO
+from urllib.parse import quote_from_bytes
 
 from .commands import RecordedCommand, command_results, recorded_commands
 from .completions import completed_tool
@@ -280,20 +281,16 @@ def _history_prefixes(
 class _RolloutParser:
     """Build turns and keep pending tool calls available for later results.
 
-    Count replayed lines across all segments so IDs stay unique and a later
-    result can fill in a tool call without changing its identity.
+    Use the rollout filename and physical line number to identify records.
+    A continuation can retain anchors into an ancestor without reusing the
+    identities of records it replaced.
     """
 
     def __init__(self, path: Path) -> None:
         self.turns: list[Turn] = []
         self.thread_id: str | None = None
-        self._path = path
-        self._line_number = 0
-        self._segment_start = 0
-        self._turn: Turn | None = None
-        self._marked_turn = False
+        self.start_segment(path)
         self._session_cwd: PurePath | None = None
-        self._turn_cwd: PurePath | None = None
         self._pending_calls: dict[str, _PendingToolCall] = {}
         self._protocol_turns: dict[str, Turn] = {}
         self._operations: dict[tuple[str, str], EntryChange] = {}
@@ -302,28 +299,32 @@ class _RolloutParser:
     def start_segment(self, path: Path) -> None:
         """Start a physical file with its own line numbers and turn context."""
         self._path = path
-        self._segment_start = self._line_number
-        self._turn = None
+        self._line_number = 0
+        self._source_prefix = ""
+        if path.match("rollout-*.jsonl"):
+            filename = quote_from_bytes(fsencode(path.stem.removeprefix("rollout-")), safe="")
+            self._source_prefix = f"{filename}-"
+        self._turn: Turn | None = None
         self._marked_turn = False
-        self._turn_cwd = None
+        self._turn_cwd: PurePath | None = None
 
     def read_line(self, line: bytes, *, ordinal: int | None = None) -> EntryChange | None:
         """Process a line and report any change to the displayed transcript."""
         line_number = self._line_number + 1
-        file_line = line_number - self._segment_start
-        record = _decode_record(self._path, file_line, line)
+        record = _decode_record(self._path, line_number, line)
         if ordinal is not None:
             recorded = record.get("ordinal") if record is not None else None
             if type(recorded) is not int or recorded != ordinal:
                 raise ValueError(
-                    f"Invalid history cutoff in {self._path.name} at line {file_line}. "
+                    f"Invalid history cutoff in {self._path.name} at line {line_number}. "
                     f"Expected ordinal {ordinal}."
                 )
-        change = self._apply_record(line_number, record) if record is not None else None
+        position = f"{self._source_prefix}{line_number}"
+        change = self._apply_record(position, record) if record is not None else None
         self._line_number = line_number
         return change
 
-    def _apply_record(self, line_number: int, record: dict[str, Any]) -> EntryChange | None:
+    def _apply_record(self, position: str, record: dict[str, Any]) -> EntryChange | None:
         payload = record.get("payload")
         if not isinstance(payload, dict):
             return None
@@ -342,7 +343,7 @@ class _RolloutParser:
             return None
         if record_type == "event_msg":
             if item_type == "task_started":
-                self._turn = Turn(id=f"turn-{line_number}")
+                self._turn = Turn(id=f"turn-{position}")
                 if isinstance(turn_id := payload.get("turn_id"), str):
                     self._protocol_turns[turn_id] = self._turn
                 self._marked_turn = True
@@ -352,7 +353,7 @@ class _RolloutParser:
                 self._marked_turn = False
                 self._turn_cwd = None
             elif item_type == "item_completed":
-                return self._apply_completion(payload, line_number)
+                return self._apply_completion(payload, position)
             return None
         if record_type != "response_item":
             return None
@@ -372,17 +373,17 @@ class _RolloutParser:
             return EntryChange(pending.turn_id, call)
 
         entry = _parse_entry(
-            payload, entry_id=f"entry-{line_number}", cwd=self._turn_cwd or self._session_cwd
+            payload, entry_id=f"entry-{position}", cwd=self._turn_cwd or self._session_cwd
         )
         if entry is None:
             return None
         if isinstance(entry, Message) and entry.role == "user" and not self._marked_turn:
             self._turn = None
         if isinstance(entry, ToolActivity):
-            return self._start_tool(entry, call_id, line_number)
-        return self._append_entry(entry, line_number)
+            return self._start_tool(entry, call_id, position)
+        return self._append_entry(entry, position)
 
-    def _start_tool(self, entry: ToolActivity, call_id: object, line_number: int) -> EntryChange:
+    def _start_tool(self, entry: ToolActivity, call_id: object, position: str) -> EntryChange:
         key = (call_id, entry.name) if isinstance(call_id, str) else None
         known = self._operations.get(key) if key else None
         if known:
@@ -401,16 +402,16 @@ class _RolloutParser:
         entry.script_preview = (
             self._paginated_history and entry.name == "exec" and bool(commands or entry.patch_files)
         )
-        change = self._append_entry(entry, line_number)
+        change = self._append_entry(entry, position)
         if isinstance(call_id, str):
             self._pending_calls[call_id] = _PendingToolCall(change.turn_id, entry, commands)
             if key and entry.name in ("exec_command", "apply_patch"):
                 self._operations[key] = change
         return change
 
-    def _apply_completion(self, payload: dict[str, Any], line_number: int) -> EntryChange | None:
+    def _apply_completion(self, payload: dict[str, Any], position: str) -> EntryChange | None:
         """Join an exact tool ID, or leave the operation at turn level."""
-        if not (parsed := completed_tool(payload.get("item"), f"entry-{line_number}")):
+        if not (parsed := completed_tool(payload.get("item"), f"entry-{position}")):
             return None
         tool_id, completion = parsed
         key = (tool_id, completion.name)
@@ -429,16 +430,16 @@ class _RolloutParser:
 
         turn_id = payload.get("turn_id")
         turn = self._protocol_turns.get(turn_id) if isinstance(turn_id, str) else None
-        change = self._append_entry(completion, line_number, turn)
+        change = self._append_entry(completion, position, turn)
         self._operations[key] = change
         return change
 
     def _append_entry(
-        self, entry: Message | ToolActivity, line_number: int, turn: Turn | None = None
+        self, entry: Message | ToolActivity, position: str, turn: Turn | None = None
     ) -> EntryChange:
         if turn is None:
             if self._turn is None:
-                self._turn = Turn(id=f"turn-{line_number}")
+                self._turn = Turn(id=f"turn-{position}")
             turn = self._turn
         if not turn.entries:
             self.turns.append(turn)

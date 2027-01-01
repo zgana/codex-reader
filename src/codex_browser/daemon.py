@@ -28,8 +28,8 @@ class DaemonError(RuntimeError):
     """Report a failure to reach, start, or stop the shared reader."""
 
 
-def open_background(rollout_path: Path) -> str:
-    """Open a rollout on the shared server, starting it when needed."""
+def open_background(rollout_path: Path, *, thread_id: str | None = None) -> str:
+    """Open a thread or a specific file on the shared server."""
     path = rollout_path.absolute()
     directory = state_directory()
     try:
@@ -40,15 +40,22 @@ def open_background(rollout_path: Path) -> str:
                 connection = _start_daemon(control_path, lock)
             with connection:
                 thread_names = ThreadNames.from_environment()
-                response = _request(
-                    connection,
-                    {
-                        "command": "open",
-                        "path": str(path),
-                        "index_path": str(thread_names.index_path),
-                        "database_path": str(thread_names.database_path),
-                    },
-                )
+                request = {
+                    "command": "open",
+                    "path": str(path),
+                    "index_path": str(thread_names.index_path),
+                    "database_path": str(thread_names.database_path),
+                }
+                if thread_id is not None:
+                    request.update(command="open_thread", thread_id=thread_id)
+                try:
+                    response = _request(connection, request)
+                except ValueError as error:
+                    if thread_id is not None and str(error) == "Unknown background reader command.":
+                        raise DaemonError(
+                            "Run codex-reader stop, then reopen the thread to use the new reader."
+                        ) from error
+                    raise
     except OSError as error:
         raise DaemonError(f"Could not contact the background reader: {error}") from error
     url = response.get("url")
@@ -162,7 +169,7 @@ async def _handle_control(
     writer: asyncio.StreamWriter,
     *,
     server: ReaderServer,
-    open_url: Callable[[Path, ThreadNames | None], str],
+    open_url: Callable[[Path, ThreadNames | None, str | None], str],
 ) -> None:
     """Answer one control command, leaving file reads off the HTTP event loop."""
     try:
@@ -174,7 +181,7 @@ async def _handle_control(
             if request == {"command": "stop"}:
                 server.should_exit = True
                 response = {"ok": True}
-            elif isinstance(request, dict) and request.get("command") == "open":
+            elif isinstance(request, dict) and request.get("command") in ("open", "open_thread"):
                 path = Path(request["path"])
                 if not path.is_absolute():
                     raise ValueError("The rollout path must be absolute.")
@@ -185,7 +192,12 @@ async def _handle_control(
                     if not (index_path.is_absolute() and database_path.is_absolute()):
                         raise ValueError("The Codex metadata paths must be absolute.")
                     thread_names = ThreadNames(index_path, database_path)
-                response = {"url": await asyncio.to_thread(open_url, path, thread_names)}
+                thread_id = None
+                if request["command"] == "open_thread":
+                    thread_id = request["thread_id"]
+                    if not isinstance(thread_id, str) or not thread_id:
+                        raise ValueError("The logical thread ID is required.")
+                response = {"url": await asyncio.to_thread(open_url, path, thread_names, thread_id)}
             else:
                 raise ValueError("Unknown background reader command.")
         except (KeyError, OSError, TypeError, ValueError) as error:
@@ -208,8 +220,10 @@ async def _run_daemon(control_path: Path, startup_lock: BinaryIO) -> None:
     async def on_ready(base_url: str) -> None:
         nonlocal control
 
-        def open_url(path: Path, thread_names: ThreadNames | None) -> str:
-            transcript_id = transcripts.open_rollout(path, thread_names=thread_names)
+        def open_url(path: Path, thread_names: ThreadNames | None, thread_id: str | None) -> str:
+            transcript_id = transcripts.open_rollout(
+                path, thread_names=thread_names, thread_id=thread_id
+            )
             page = app.url_path_for("transcript_page", transcript_id=transcript_id)
             return f"{base_url}{page}"
 

@@ -17,7 +17,7 @@ Read the selected rollout as append-only JSONL. Track the read position and reta
 
 When the selected rollout has a `history_base`, replay the ancestor prefixes in order before tailing the selected file. Resolve each ancestor by its physical rollout ID and replay only the records within both its byte and ordinal cutoffs. Show a partial-history notice when a source rollout is missing, ambiguous, or invalid. A cycle also produces a partial-history notice. [Codex rollout lineage](https://github.com/openai/codex/blob/rust-v0.180.0/codex-rs/thread-store/src/local/rollout_lineage.rs)
 
-Each open transcript owns its read position and parsed state. The page and its update endpoint identify the transcript explicitly. A shared server indexes open transcripts by resolved rollout path. Opening the same file again reuses its reader and URL, and opening another file gives it its own reader and URL.
+Each open transcript owns its read position and parsed state. The page and its update endpoint identify the transcript explicitly. A shared server reuses one reader and URL per logical thread in a Codex home, and one per explicitly opened file. A logical transcript checks the current rollout when the page opens and about every five seconds while a tab is polling. `--latest` follows the thread it selects at launch. A file transcript follows writes to the selected file.
 
 Resolve the conversation name using the thread ID in the rollout header and the launcher's local Codex metadata. Read the SQLite name for paginated threads and use the session index for older histories or unavailable database metadata. The browser heading and tab use the same name, with “Codex transcript” as the default. The open transcript shares title checks across tabs and checks about every five seconds while a tab is polling.
 
@@ -26,6 +26,8 @@ Build the thread list on request from the open transcript's Codex sessions direc
 ## Browser updates and reading behavior
 
 Serve the conversation on first load. Then poll roughly once a second for changes since the last update. Append new entries and patch individual entries that have changed. Keep existing DOM nodes in place wherever possible so updates preserve reading position, expanded tool details, and text selection.
+
+When a logical thread switches rollouts, replay its current history and send a replacement transcript to tabs on the previous source revision. Use the rollout filename and physical record position to identify entries that survive the switch. Keep the tab's sort order and restore the visible message or fence at its prior vertical position when it survives. Follow the newest activity if the reader was already there or the reading anchor disappeared.
 
 A newly opened transcript starts at the top. Sort turns, messages, and tool calls in the selected order. Follow new activity at the bottom in oldest-first order and the top in newest-first order. When the reader is elsewhere, preserve their place. Jump to latest goes to the newest activity and resumes following. Keep tool activity available in expandable sections.
 

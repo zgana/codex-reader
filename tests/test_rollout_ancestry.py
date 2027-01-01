@@ -1,5 +1,6 @@
 import asyncio
 import json
+import re
 import sqlite3
 from contextlib import closing
 from os import utime
@@ -16,7 +17,7 @@ from typer.testing import CliRunner
 from codex_browser.cli import app
 from codex_browser.discovery import find_latest_rollout, find_rollout
 from codex_browser.rollout import RolloutReader, parse_rollout
-from codex_browser.server import create_app
+from codex_browser.server import TranscriptRegistry, create_app
 
 THREAD = "00000000-0000-0000-0000-000000000001"
 RETRY = "00000000-0000-0000-0000-000000000002"
@@ -202,6 +203,71 @@ class RolloutAncestryTests(TestCase):
         self.assertEqual(reader.turns, parse_rollout(tip))
         self.assertEqual(reader.thread_id, THREAD)
         self.assertIsNone(reader.history_notice)
+
+    def test_open_logical_thread_switches_and_physical_file_stays_bound(self) -> None:
+        continuation = self.retry.read_bytes()
+        self.retry.unlink()
+        with self.first.open("ab") as source:
+            source.write(message(5, "Another abandoned reply", "assistant"))
+        self.enterContext(patch("codex_browser.server._SOURCE_CHECK_INTERVAL", 0))
+        registry = TranscriptRegistry()
+        physical = registry.open_rollout(self.first)
+        logical = registry.open_rollout(self.first, thread_id=THREAD)
+        settings_path = self.home / "settings.sqlite3"
+        reader_app = create_app(transcripts=registry, settings_path=settings_path)
+        url = f"/transcripts/{logical}"
+        physical_url = f"/transcripts/{physical}"
+        self.assertNotEqual(url, physical_url)
+
+        status, before = asyncio.run(get(reader_app, url))
+        self.assertEqual(status, 200)
+        self.assertIn("Another abandoned reply", before)
+        original_ids = re.findall(r'<article class="\w+" id="([^"]+)"', before)
+        cursor = len(original_ids)
+        self.assertIn(f'data-cursor="{cursor}" data-revision="0"', before)
+
+        self.retry.write_bytes(continuation)
+        updates_url = f"{url}/updates"
+        stale = f"{updates_url}?after={cursor}&revision=0"
+        status, body = asyncio.run(get(reader_app, stale))
+        self.assertEqual(status, 200)
+        snapshot = json.loads(body)
+        self.assertEqual(snapshot["revision"], 1)
+        self.assertLess(snapshot["cursor"], cursor)
+        self.assertEqual(snapshot["entries"], [])
+        replacement = snapshot["replacement"]
+        self.assert_retried_page(replacement)
+        replaced_ids = re.findall(r'<article class="\w+" id="([^"]+)"', replacement)
+        self.assertEqual(replaced_ids[:2], original_ids[:2])
+        self.assertFalse(set(original_ids[2:]).intersection(replaced_ids))
+
+        self.assertEqual(registry.open_rollout(self.retry, thread_id=THREAD), logical)
+        status, fresh = asyncio.run(get(reader_app, url))
+        self.assertEqual(status, 200)
+        self.assertIn(replacement.strip(), fresh)
+        status, body = asyncio.run(get(reader_app, stale))
+        self.assertEqual(status, 200)
+        self.assertEqual(json.loads(body), snapshot)
+
+        status, old_file = asyncio.run(get(reader_app, physical_url))
+        self.assertEqual(status, 200)
+        self.assertIn("Another abandoned reply", old_file)
+        self.assertNotIn("Fresh reply", old_file)
+        status, body = asyncio.run(get(reader_app, f"{physical_url}/updates?after={cursor}"))
+        self.assertEqual(status, 200)
+        self.assertIsNone(json.loads(body)["replacement"])
+
+        with self.retry.open("ab") as source:
+            source.write(message(6, "Reply after the switch", "assistant"))
+        status, body = asyncio.run(
+            get(reader_app, f"{updates_url}?after={snapshot['cursor']}&revision=1")
+        )
+        self.assertEqual(status, 200)
+        latest = json.loads(body)
+        self.assertEqual(latest["revision"], 1)
+        self.assertIsNone(latest["replacement"])
+        (entry,) = latest["entries"]
+        self.assertIn("Reply after the switch", entry["html"])
 
     def test_bad_cutoffs_show_the_selected_file_with_a_diagnostic(self) -> None:
         for offset, ordinal in (

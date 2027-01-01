@@ -1,6 +1,6 @@
 # Handle rollout changes in an open transcript
 
-Handle the case where Reader is already polling a logical thread when Codex switches that thread to a continuation. Decide how the view catches up when the new continuation replaces entries from the interrupted attempt. [Rollout compatibility review](../3-done/task-20261231-review-rollout-compatibility.md)
+Handle the case where Reader is already polling a logical thread when Codex switches that thread to a continuation. Decide how the view catches up when the new continuation replaces entries from the interrupted attempt. [Rollout compatibility review](task-20261231-review-rollout-compatibility.md)
 
 ## Done when
 

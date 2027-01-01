@@ -1,0 +1,29 @@
+{% macro tool_run(entries, trailing) %}
+<details class="tool-run"{% if trailing or entries | length < 3 %} open{% endif %}>
+  <summary{% if entries | length < 3 %} hidden{% endif %}>{{ entries | length }} tool calls</summary>
+  {% for entry in entries %}
+  {% include "entry.html" %}
+  {% endfor %}
+</details>
+{% endmacro %}
+
+{% macro render_turns(turns, newest_first) %}
+  {% for turn in (turns | reverse if newest_first else turns) %}
+  {% set last_turn = loop.first if newest_first else loop.last %}
+  <div class="turn" id="{{ turn.id }}">
+    {% set runs = turn.entries | entry_runs %}
+    {% for run in (runs | reverse if newest_first else runs) %}
+      {% if run[0] is message %}
+        {% for entry in (run | reverse if newest_first else run) %}
+          {% include "entry.html" %}
+        {% endfor %}
+      {% else %}
+        {{ tool_run((run | reverse | list) if newest_first else run,
+                    last_turn and (loop.first if newest_first else loop.last)) }}
+      {% endif %}
+    {% endfor %}
+  </div>
+  {% else %}
+  <p id="empty-transcript">No transcript entries.</p>
+  {% endfor %}
+{% endmacro %}

@@ -10,6 +10,7 @@ import typer
 
 from .daemon import DaemonError, open_background, stop_background
 from .discovery import find_latest_rollout, find_rollout
+from .rollout import read_session_header
 from .server import ReaderServer, create_app
 
 app = typer.Typer(add_completion=False)
@@ -51,6 +52,7 @@ def read_transcript(
         if latest:
             selector = "--latest"
             rollout_path = find_latest_rollout()
+            thread_id = read_session_header(rollout_path).thread_id
         elif rollout_path is None:
             selector = "--thread" if thread_id is not None else "CODEX_THREAD_ID"
             if thread_id is None:
@@ -61,9 +63,9 @@ def read_transcript(
                 )
             rollout_path = find_rollout(thread_id)
         if background or (not foreground and selectors == 0):
-            _show_url(open_background(rollout_path), no_open=no_open)
+            _show_url(open_background(rollout_path, thread_id=thread_id), no_open=no_open)
             return
-        reader_app = create_app(rollout_path)
+        reader_app = create_app(rollout_path, thread_id=thread_id)
     except DaemonError as error:
         typer.echo(str(error), err=True)
         raise typer.Exit(1) from error

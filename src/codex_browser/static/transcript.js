@@ -79,15 +79,16 @@
       Array.from(transcript.children).find(isVisible);
   }
 
-  function preserveReadingPosition(update) {
-    const anchor = readingAnchor();
-    const top = anchor?.getBoundingClientRect().top;
+  function preserveReadingPosition(update, locate = (anchor) => anchor) {
+    const previous = readingAnchor();
+    const top = previous?.getBoundingClientRect().top;
     update();
-    if (anchor?.isConnected) {
-      const rect = anchor.getBoundingClientRect();
-      // Reflow can make a partly visible message shorter than its old offset.
-      window.scrollBy(0, rect.top - Math.max(top, 1 - rect.height));
-    }
+    const anchor = locate(previous);
+    if (!anchor?.isConnected) return false;
+    const rect = anchor.getBoundingClientRect();
+    // Reflow can make a partly visible message shorter than its old offset.
+    window.scrollBy(0, rect.top - Math.max(top, 1 - rect.height));
+    return true;
   }
 
   function applyOrder() {
@@ -267,6 +268,7 @@
   const fragment = document.createElement("template");
   const toolRunTemplate = document.getElementById("tool-run-template");
   let cursor = transcript.dataset.cursor;
+  let revision = transcript.dataset.revision;
 
   function newestFirst() {
     return transcript.dataset.order === "newest";
@@ -363,32 +365,68 @@
     document.getElementById("empty-transcript")?.remove();
   }
 
+  function replacementAnchor(previous) {
+    if (!previous) return null;
+    const message = previous.closest(messageSelector);
+    const entry = document.getElementById((message ?? previous).id);
+    if (!entry) return null;
+    let target = entry;
+    if (previous.matches(fenceSelector)) {
+      const index = Array.from(message.querySelectorAll(fenceSelector)).indexOf(previous);
+      target = entry.querySelectorAll(fenceSelector)[index] ?? entry;
+    } else if (previous.matches(".tool-call")) {
+      entry.closest(".tool-run").open = true;
+      entry.open = previous.open;
+    }
+    if (previous === selectedTarget) selectTarget(target);
+    return target;
+  }
+
   async function poll() {
     try {
       url.searchParams.set("after", cursor);
+      url.searchParams.set("revision", revision);
       const response = await fetch(url);
       if (!response.ok) {
         throw new Error(`Update request failed (${response.status})`);
       }
-      const {cursor: nextCursor, entries, title, history_notice: notice} = await response.json();
+      const {
+        cursor: nextCursor, revision: nextRevision, replacement, entries, title,
+        history_notice: notice,
+      } = await response.json();
+      const replace = typeof replacement === "string";
       const titleChanged = typeof title === "string" && heading.textContent !== title;
-      const noticeChanged = typeof notice === "string" && historyNotice.textContent !== notice;
-      if (entries.length || titleChanged || noticeChanged) {
-        const follow = entries.length && isAtLatest();
+      const noticeChanged = historyNotice.textContent !== (notice ?? "");
+      if (replace || entries.length || titleChanged || noticeChanged) {
+        const follow = (replace || entries.length) && isAtLatest();
         const update = () => {
           if (titleChanged) {
             heading.textContent = title;
             document.title = title;
           }
           if (noticeChanged) {
-            historyNotice.textContent = notice;
-            historyNotice.hidden = false;
+            historyNotice.textContent = notice ?? "";
+            historyNotice.hidden = !notice;
           }
-          entries.forEach(applyEntry);
+          if (replace) {
+            fragment.innerHTML = replacement;
+            transcript.replaceChildren(fragment.content);
+            transcript.dataset.order = "oldest";
+            applyOrder();
+          } else {
+            entries.forEach(applyEntry);
+          }
         };
         if (follow) {
           update();
           jumpToLatest();
+        } else if (replace) {
+          if (preserveReadingPosition(update, replacementAnchor)) {
+            updateJumpButton();
+            updateReadingCursor();
+          } else {
+            jumpToLatest();
+          }
         } else {
           if (!entries.length && page.scrollTop === 0) update();
           else preserveReadingPosition(update);
@@ -397,6 +435,7 @@
         }
       }
       cursor = nextCursor;
+      revision = nextRevision;
       updateStatus.hidden = true;
     } catch {
       updateStatus.hidden = false;

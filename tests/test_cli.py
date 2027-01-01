@@ -22,16 +22,18 @@ class TranscriptSelectionTests(TestCase):
             other_rollout = sessions.parent / "27" / "rollout-2026-12-27-other-thread.jsonl"
             other_rollout.parent.mkdir()
             saved_rollout = codex_home / "saved.jsonl"
+            current_rollout.touch()
+            other_rollout.write_bytes(b'{"type":"session_meta","payload":{"id":"other-thread"}}\n')
+            saved_rollout.touch()
             for mtime, path in enumerate((current_rollout, other_rollout, saved_rollout), start=1):
-                path.touch()
                 utime(path, (mtime, mtime))
 
             runner = CliRunner(env={"CODEX_HOME": directory, "CODEX_THREAD_ID": "current-thread"})
-            for args, expected in (
-                (["--foreground"], current_rollout),
-                (["--thread", "other-thread"], other_rollout),
-                (["--file", str(saved_rollout)], saved_rollout),
-                (["--latest"], other_rollout),
+            for args, expected, thread_id in (
+                (["--foreground"], current_rollout, "current-thread"),
+                (["--thread", "other-thread"], other_rollout, "other-thread"),
+                (["--file", str(saved_rollout)], saved_rollout, None),
+                (["--latest"], other_rollout, "other-thread"),
             ):
                 with self.subTest(args=args):
                     with (
@@ -41,7 +43,7 @@ class TranscriptSelectionTests(TestCase):
                         result = runner.invoke(app, args, catch_exceptions=False)
 
                     self.assertEqual(result.exit_code, 0, result.output)
-                    make_app.assert_called_once_with(expected)
+                    make_app.assert_called_once_with(expected, thread_id=thread_id)
                     server.return_value.run.assert_called_once()
 
     def test_implicit_selector_launches_in_background_and_opens_browser(self) -> None:
@@ -57,7 +59,7 @@ class TranscriptSelectionTests(TestCase):
         self.assertEqual(result.exit_code, 0, result.output)
         self.assertEqual(result.output.strip(), _URL)
         find_rollout.assert_called_once_with("current-thread")
-        open_background.assert_called_once_with(rollout)
+        open_background.assert_called_once_with(rollout, thread_id="current-thread")
         open_browser.assert_called_once_with(_URL)
 
     def test_background_override_and_no_open(self) -> None:
@@ -71,7 +73,7 @@ class TranscriptSelectionTests(TestCase):
 
         self.assertEqual(result.exit_code, 0, result.output)
         self.assertEqual(result.output.strip(), _URL)
-        open_background.assert_called_once_with(Path("saved.jsonl"))
+        open_background.assert_called_once_with(Path("saved.jsonl"), thread_id=None)
         open_browser.assert_not_called()
 
     def test_stop_does_not_resolve_a_rollout(self) -> None:
