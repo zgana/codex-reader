@@ -7,7 +7,7 @@ from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import asynccontextmanager, suppress
 from pathlib import Path
 from socket import socket
-from threading import Lock
+from threading import Event, Lock
 from time import monotonic
 from typing import Annotated
 from urllib.parse import urlencode
@@ -30,6 +30,8 @@ from .threads import list_threads
 _NO_CACHE = {"Cache-Control": "no-store"}
 _SOURCE_CHECK_INTERVAL = 5.0
 _TITLE_CHECK_INTERVAL = 5.0
+_STREAM_CHECK_INTERVAL = 1.0
+_VIEWER_TIMEOUT = 10.0
 _LOGGER = logging.getLogger("uvicorn.error")
 
 
@@ -52,17 +54,19 @@ class _OpenTranscript:
     """Share the reader and source checks across tabs viewing the same history."""
 
     def __init__(
-        self, path: Path, thread_names: ThreadNames, thread_id: str | None, *, streaming: bool
+        self, path: Path, thread_names: ThreadNames, thread_id: str | None, *, force_stream: bool
     ) -> None:
-        self.reader = RolloutReader(path, streaming=streaming)
+        self.reader = RolloutReader(path, streaming=thread_id is not None)
         self.reader.read_appended(saved=thread_id is None)
         self.lock = Lock()
         self.thread_names = thread_names
         self.sessions = thread_names.sessions
         self.revision = 0
-        self.streaming = streaming
+        self.force_stream = force_stream
+        self.automatic_stream = False
+        self.active_view_until = float("-inf")
         self._path = path
-        self._thread_id = thread_id
+        self.thread_id = thread_id
         self._next_source_check = monotonic() + _SOURCE_CHECK_INTERVAL
         self._title = DEFAULT_TRANSCRIPT_TITLE
         self._next_title_check = float("-inf")
@@ -70,28 +74,30 @@ class _OpenTranscript:
     def refresh(self, *, check_source: bool = False) -> None:
         """Read new records and replace the reader when the logical thread moves."""
         now = monotonic()
-        if self._thread_id is not None and (check_source or now >= self._next_source_check):
+        if self.thread_id is not None and (check_source or now >= self._next_source_check):
             self._next_source_check = now + _SOURCE_CHECK_INTERVAL
             try:
                 path = find_thread_rollout(
-                    self.sessions, self.thread_names.database_path, self._thread_id
+                    self.sessions, self.thread_names.database_path, self.thread_id
                 ).resolve()
             except OSError, ValueError, RecursionError:
                 # A continuation can temporarily leave the current path unresolved.
                 path = self._path
             if path != self._path:
-                reader = RolloutReader(path, streaming=self.streaming)
+                reader = RolloutReader(path, streaming=True)
                 reader.read_appended()
-                if reader.thread_id == self._thread_id:
+                if reader.thread_id == self.thread_id:
                     self.reader = reader
                     self._path = path
                     self.revision += 1
                     return
         self.reader.read_appended()
 
-    def observe_assistant(self, event: AppServerEvent) -> None:
+    def observe_assistant(self, event: AppServerEvent, stopped: Event | None = None) -> None:
         """Load available turn history before placing a live reply in that turn."""
         with self.lock:
+            if stopped is not None and stopped.is_set():
+                return
             if isinstance(event, AssistantEvent) and event.kind != "delta":
                 with suppress(OSError, ValueError):
                     self.refresh(check_source=event.kind == "started")
@@ -100,7 +106,7 @@ class _OpenTranscript:
     def current_title(self) -> str:
         """Check for a title change at most once per interval across open tabs."""
         now = monotonic()
-        thread_id = self._thread_id or self.reader.thread_id
+        thread_id = self.thread_id or self.reader.thread_id
         if thread_id is not None and now >= self._next_title_check:
             self._title = self.thread_names.find(thread_id) or DEFAULT_TRANSCRIPT_TITLE
             self._next_title_check = now + _TITLE_CHECK_INTERVAL
@@ -121,7 +127,7 @@ class TranscriptRegistry:
         *,
         thread_names: ThreadNames | None = None,
         thread_id: str | None = None,
-        streaming: bool = False,
+        force_stream: bool = False,
     ) -> str:
         """Open a rollout and return its ID for page and update URLs.
 
@@ -137,7 +143,7 @@ class TranscriptRegistry:
         if existing_id is not None:
             return existing_id
 
-        transcript = _OpenTranscript(path, names, thread_id, streaming=streaming)
+        transcript = _OpenTranscript(path, names, thread_id, force_stream=force_stream)
         with self._lock:
             transcript_id = self._ids_by_source.setdefault(source, uuid4().hex)
             self._transcripts.setdefault(transcript_id, transcript)
@@ -147,6 +153,18 @@ class TranscriptRegistry:
         """Find the reader and lock for a transcript URL."""
         with self._lock:
             return self._transcripts.get(transcript_id)
+
+    def active_viewers(self) -> list[_OpenTranscript]:
+        """Use recent polls to track viewed active turns across all browser tabs."""
+        now = monotonic()
+        with self._lock:
+            return [
+                transcript
+                for transcript in self._transcripts.values()
+                if transcript.thread_id is not None
+                and not transcript.force_stream
+                and transcript.active_view_until > now
+            ]
 
 
 def _refresh(transcript: _OpenTranscript, *, check_source: bool = False) -> None:
@@ -167,6 +185,70 @@ def _report_assistant_event(event: AssistantEvent) -> None:
         )
 
 
+async def _follow_transcript(
+    transcript: _OpenTranscript, socket_path: Path, *, active_only: bool = False
+) -> None:
+    """Follow assistant events and invalidate partial prefixes when observation stops."""
+    assert transcript.thread_id is not None
+    stopped = Event()
+
+    async def on_event(event: AppServerEvent) -> None:
+        await asyncio.to_thread(transcript.observe_assistant, event, stopped)
+        if isinstance(event, AssistantEvent):
+            _report_assistant_event(event)
+
+    transcript.automatic_stream = active_only
+    try:
+        await observe_app_server(
+            socket_path,
+            transcript.thread_id,
+            on_event=on_event,
+            on_status=_LOGGER.info,
+            active_only=active_only,
+        )
+    finally:
+        # A worker already reading the rollout may outlive the cancelled await.
+        stopped.set()
+        transcript.automatic_stream = False
+        await asyncio.to_thread(transcript.observe_assistant, None)
+
+
+async def _follow_viewed_threads(
+    registry: TranscriptRegistry, settings: SettingsStore, setting_changed: asyncio.Event
+) -> None:
+    """Maintain one subscription task per enabled thread with recent active polls."""
+
+    def targets() -> dict[_OpenTranscript, Path]:
+        viewers = registry.active_viewers()
+        if not viewers or settings.read()[0].get("streaming") != "on":
+            return {}
+        return {
+            transcript: path
+            for transcript in viewers
+            if (path := transcript.thread_names.app_server_socket).is_socket()
+        }
+
+    tasks: dict[_OpenTranscript, asyncio.Task[None]] = {}
+    async with asyncio.TaskGroup() as group:
+        while True:
+            setting_changed.clear()
+            desired = await asyncio.to_thread(targets)
+            if setting_changed.is_set():
+                continue
+            for transcript, task in tuple(tasks.items()):
+                if task.done():
+                    del tasks[transcript]
+                elif transcript not in desired and not task.cancelling():
+                    task.cancel()
+            for transcript, path in desired.items():
+                if transcript not in tasks:
+                    tasks[transcript] = group.create_task(
+                        _follow_transcript(transcript, path, active_only=True)
+                    )
+            with suppress(TimeoutError):
+                await asyncio.wait_for(setting_changed.wait(), _STREAM_CHECK_INTERVAL)
+
+
 def create_app(
     rollout_path: Path | None = None,
     *,
@@ -182,9 +264,10 @@ def create_app(
     """
     registry = transcripts if transcripts is not None else TranscriptRegistry()
     settings = SettingsStore(settings_path or state_directory() / "settings.sqlite3")
+    streaming_setting_changed = asyncio.Event()
     selected_id = (
         registry.open_rollout(
-            rollout_path, thread_id=thread_id, streaming=app_server_socket is not None
+            rollout_path, thread_id=thread_id, force_stream=app_server_socket is not None
         )
         if rollout_path is not None
         else None
@@ -194,30 +277,24 @@ def create_app(
 
     @asynccontextmanager
     async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
-        assert app_server_socket is not None and thread_id is not None and selected_id is not None
-        transcript = registry.get(selected_id)
-        assert transcript is not None
-
-        async def on_event(event: AppServerEvent) -> None:
-            await asyncio.to_thread(transcript.observe_assistant, event)
-            if isinstance(event, AssistantEvent):
-                _report_assistant_event(event)
-
         async with asyncio.TaskGroup() as group:
-            attachment = group.create_task(
-                observe_app_server(
-                    app_server_socket,
-                    thread_id,
-                    on_event=on_event,
-                    on_status=_LOGGER.info,
-                )
+            automatic = group.create_task(
+                _follow_viewed_threads(registry, settings, streaming_setting_changed)
             )
+            attachment = None
+            if app_server_socket is not None:
+                assert selected_id is not None
+                transcript = registry.get(selected_id)
+                assert transcript is not None
+                attachment = group.create_task(_follow_transcript(transcript, app_server_socket))
             try:
                 yield
             finally:
-                attachment.cancel()
+                if attachment is not None:
+                    attachment.cancel()
+                automatic.cancel()
 
-    app = FastAPI(openapi_url=None, lifespan=lifespan if app_server_socket is not None else None)
+    app = FastAPI(openapi_url=None, lifespan=lifespan)
     app.mount("/static", StaticFiles(directory=Path(__file__).with_name("static")), name="static")
 
     def find_transcript(transcript_id: str) -> _OpenTranscript:
@@ -244,7 +321,9 @@ def create_app(
                 settings_notice=settings_notice,
                 history_notice=reader.history_notice,
                 turn_status=reader.turn_status,
-                streaming=transcript.streaming,
+                force_stream=transcript.force_stream,
+                streaming=transcript.force_stream
+                or (transcript.automatic_stream and saved_settings.get("streaming") == "on"),
                 settings_url=app.url_path_for("save_settings"),
                 threads_url=app.url_path_for("thread_list", transcript_id=transcript_id),
             )
@@ -319,17 +398,19 @@ def create_app(
         return RedirectResponse(url, status_code=303, headers=_NO_CACHE)
 
     @app.patch("/settings", status_code=204, response_class=Response)
-    def save_settings(values: dict[str, str], missing_only: bool = False) -> None:
+    async def save_settings(values: dict[str, str], missing_only: bool = False) -> None:
         if not values or any(
             not is_supported_setting(name, value) for name, value in values.items()
         ):
             raise HTTPException(status_code=422, detail="Unsupported reader settings.")
         try:
-            settings.write(values, missing_only=missing_only)
+            await asyncio.to_thread(settings.write, values, missing_only=missing_only)
         except (OSError, sqlite3.Error) as error:
             raise HTTPException(
                 status_code=503, detail="Could not save reader settings."
             ) from error
+        if "streaming" in values:
+            streaming_setting_changed.set()
 
     @app.get("/transcripts/{transcript_id}/updates")
     def transcript_updates(
@@ -338,6 +419,7 @@ def create_app(
         revision: Annotated[int, Query(ge=0)] = 0,
     ) -> JSONResponse:
         transcript = find_transcript(transcript_id)
+        streaming_on = settings.read()[0].get("streaming") == "on"
         with transcript.lock:
             _refresh(transcript)
             reader = transcript.reader
@@ -366,6 +448,9 @@ def create_app(
             title = transcript.current_title()
             history_notice = reader.history_notice
             turn_status = reader.turn_status
+            transcript.active_view_until = (
+                monotonic() + _VIEWER_TIMEOUT if turn_status == "active" else float("-inf")
+            )
         return JSONResponse(
             {
                 "cursor": cursor,
@@ -375,6 +460,9 @@ def create_app(
                 "title": title,
                 "history_notice": history_notice,
                 "turn_status": turn_status,
+                "streaming_enabled": streaming_on,
+                "streaming": transcript.force_stream
+                or (streaming_on and transcript.automatic_stream),
             },
             headers=_NO_CACHE,
         )

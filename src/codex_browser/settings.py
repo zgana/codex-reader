@@ -17,6 +17,7 @@ SETTING_OPTIONS = {
     ),
     "order": (("oldest", "Oldest first"), ("newest", "Newest first")),
     "width": (("default", "Default"), ("wide", "Wide"), ("full", "Full")),
+    "streaming": (("off", "Off"), ("on", "On")),
 }
 
 

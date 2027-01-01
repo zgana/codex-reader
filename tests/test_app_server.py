@@ -13,10 +13,13 @@ from codex_browser.server import create_app
 class _Socket:
     """Exercise the observer's wire messages without binding a local socket."""
 
-    def __init__(self, *events: dict, loaded: bool = True, disconnect: bool = False) -> None:
+    def __init__(
+        self, *events: dict, loaded: bool = True, disconnect: bool = False, status: str = "idle"
+    ) -> None:
         self.events = events
         self.loaded = loaded
         self.disconnect = disconnect
+        self.status = status
         self.sent: list[dict] = []
         self.incoming = asyncio.Queue()
 
@@ -33,6 +36,8 @@ class _Socket:
                 "data": ["target" if next_page else "other"],
                 "nextCursor": "second-page" if self.loaded and not next_page else None,
             }
+        elif method == "thread/read":
+            result = {"thread": {"id": "target", "status": {"type": self.status}}}
         elif method == "thread/resume":
             result = {"thread": {"id": "target"}}
             for event in self.events:
@@ -51,6 +56,45 @@ class _Socket:
 
 
 class AppServerTests(IsolatedAsyncioTestCase):
+    async def test_automatic_attachment_requires_active_status_and_leaves_at_turn_end(self) -> None:
+        ended = {
+            "method": "turn/completed",
+            "params": {"threadId": "target", "turn": {"id": "turn", "status": "completed"}},
+        }
+        idle = _Socket()
+        active = _Socket(ended, status="active")
+        connections = iter([idle, active])
+        events = []
+
+        @asynccontextmanager
+        async def connect(*args, **kwargs):
+            yield next(connections)
+
+        async def receive(event):
+            events.append(event)
+
+        with (
+            patch("codex_browser.app_server.unix_connect", connect),
+            patch("codex_browser.app_server._RETRY_DELAY", 0),
+        ):
+            await asyncio.wait_for(
+                observe_app_server(
+                    Path("fixture.sock"),
+                    "target",
+                    on_event=receive,
+                    on_status=lambda _: None,
+                    active_only=True,
+                ),
+                2,
+            )
+
+        self.assertEqual(events, [TurnEnded("turn", interrupted=False)])
+        self.assertEqual([message["method"] for message in idle.sent[2:]], ["thread/read"])
+        self.assertEqual(
+            [message["method"] for message in active.sent[2:]],
+            ["thread/read", "thread/resume", "thread/unsubscribe"],
+        )
+
     async def test_rechecks_loaded_thread_after_disconnect_and_keeps_only_its_assistant_events(
         self,
     ) -> None:

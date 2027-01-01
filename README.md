@@ -41,15 +41,17 @@ These commands run in the foreground by default. Keep the terminal open while yo
 
 ### Stream assistant replies from a shared App Server
 
-To observe a CLI thread already loaded on a shared Codex App Server, run Reader in a separate terminal. Supply the same Unix socket the CLI is using and keep the same `CODEX_HOME` so Reader can find the rollout.
+Turn on **Stream live replies** in Settings or press `s`. Reader saves the choice across launches. Ordinary commands such as `codex-reader` from the composer and `codex-reader --latest` look for the managed Codex socket in the selected `CODEX_HOME`. When the server reports an active turn, the browser grows each reply as plain text and renders Markdown when the complete item arrives. Saved files and threads without a reachable app server continue to update from their rollouts.
+
+Reader releases the subscription at turn end, when you switch the setting off, or shortly after the last viewing tab stops polling. Switching it off mid-reply leaves the partial text in place until the completed reply arrives from the rollout. Continue entering prompts and handling approvals in the original CLI.
+
+To use a custom socket, keep the same `CODEX_HOME` as the CLI and supply the socket explicitly. This foreground command enables attachment for its initial thread until Reader exits.
 
 ```sh
 codex-reader --thread THREAD_ID --app-server-socket /path/to/app-server.sock
 ```
 
-For a managed daemon in the default Codex home, use `~/.codex/app-server-control/app-server-control.sock`. A CLI started with `--no-daemon` has no shared endpoint for its thread. The browser grows each reply as plain text and renders Markdown when the complete item arrives. Reader keeps following the rollout while the socket reconnects. Continue entering prompts and handling approvals in the original CLI. Ctrl-C in Reader releases its subscription.
-
-Reader checks whether the thread is loaded before it requests a subscription. Codex can unload the thread between that check and `thread/resume`, which can reopen it and initialize its configured services. A subscription can also keep a thread loaded after the original CLI leaves. [Codex App Server](https://learn.chatgpt.com/docs/app-server#start-or-resume-a-thread)
+Automatic attachment checks for an active turn immediately before `thread/resume`. Codex can unload a thread between these calls. In that case, `thread/resume` can reopen the thread, initialize configured services, and dispatch an already queued prompt. [Codex App Server](https://learn.chatgpt.com/docs/app-server#start-or-resume-a-thread) · [Codex queue behavior](https://github.com/openai/codex/blob/rust-v0.180.0/codex-rs/app-server/tests/suite/v2/thread_queue.rs#:~:text=cold_thread_resume_dispatches_a_persisted_queued_submission)
 
 In the Codex CLI 0.180.0 fixture, joining and reconnecting mid-message returned the accumulated text in an `item/started` snapshot. If the prefix is missing, Reader waits for a snapshot or the completed item before showing more text. A visible draft stays marked Interrupted if its turn aborts. [Item lifecycle and deltas](https://learn.chatgpt.com/docs/app-server#item-deltas)
 
@@ -67,6 +69,7 @@ Guardian reviews are hidden by default. Check **Show guardian reviews** to inclu
 - `g` jumps to the top and `G` jumps to the bottom in either sort order.
 - `o` sets the transcript to oldest first. `O` sets it to oldest last.
 - `c` copies an outlined message as source Markdown or an outlined fence as plain code.
+- `s` toggles the saved live reply streaming setting.
 - `t` opens the thread picker.
 - `;` opens Settings.
 - `?` opens the keyboard reference, also available in Settings.

@@ -31,6 +31,11 @@ class ThreadNames:
         """Locate the rollouts alongside the session index."""
         return self.index_path.with_name("sessions")
 
+    @property
+    def app_server_socket(self) -> Path:
+        """Locate the managed daemon for the launcher's Codex home."""
+        return self.index_path.parent / "app-server-control" / "app-server-control.sock"
+
     def find(self, thread_id: str) -> str | None:
         """Find the same display name used when browsing threads."""
         return self.find_many((thread_id,)).get(thread_id)

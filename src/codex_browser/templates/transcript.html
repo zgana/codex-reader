@@ -15,6 +15,12 @@
       const imported = {};
 
       for (const [name, choices] of Object.entries(options)) {
+        {% if force_stream %}
+        if (name === "streaming") {
+          root.dataset.streaming = "on";
+          continue;
+        }
+        {% endif %}
         if (saved[name] === undefined) {
           try {
             const previous = localStorage.getItem(`codex-reader-${name}`);
@@ -29,9 +35,10 @@
       document.addEventListener("DOMContentLoaded", () => {
         const status = document.getElementById("settings-save-status");
         let pendingSave = Promise.resolve();
+        let streamingSave;
 
         function save(values, missingOnly = false) {
-          pendingSave = pendingSave.then(async () => {
+          const write = pendingSave.then(async () => {
             try {
               const response = await fetch(missingOnly ? `${url}?missing_only=true` : url, {
                 method: "PATCH",
@@ -42,21 +49,40 @@
               status.hidden = response.ok;
             } catch {
               status.hidden = false;
+            } finally {
+              if (streamingSave === write) {
+                streamingSave = undefined;
+                delete root.dataset.savingStreaming;
+                if (!missingOnly) {
+                  const message = status.hidden
+                    ? (values.streaming === "on" ? "Streaming enabled" : "Streaming disabled")
+                    : "Could not save streaming setting";
+                  document.dispatchEvent(new CustomEvent("reader-status", {detail: message}));
+                }
+              }
             }
           });
+          pendingSave = write;
+          if (Object.hasOwn(values, "streaming")) {
+            streamingSave = write;
+            root.dataset.savingStreaming = "";
+          }
         }
 
         if (url && Object.keys(imported).length) save(imported, true);
         for (const name of Object.keys(options)) {
           const picker = document.getElementById(`reader-${name}`);
-          picker.value = root.dataset[name];
+          const checkbox = picker.type === "checkbox";
+          if (checkbox) picker.checked = root.dataset[name] === "on";
+          else picker.value = root.dataset[name];
           picker.addEventListener("change", () => {
-            if (root.dataset[name] !== picker.value) root.dataset[name] = picker.value;
+            const value = checkbox ? (picker.checked ? "on" : "off") : picker.value;
+            root.dataset[name] = value;
             if (url) {
-              save({[name]: picker.value});
+              save({[name]: value});
             } else {
               try {
-                localStorage.setItem(`codex-reader-${name}`, picker.value);
+                localStorage.setItem(`codex-reader-${name}`, value);
               } catch {
                 // Keep the choice for the current page.
               }
@@ -469,7 +495,7 @@
       text-align: end;
     }
     .settings-toggle, .reader-controls button, #show-keyboard-reference,
-    #keyboard-reference button, #update-status, #turn-status:not(:empty), #copy-status:not(:empty) {
+    #keyboard-reference button, #update-status, #turn-status:not(:empty), #action-status:not(:empty) {
       color: var(--text);
       background: var(--page);
       border: 1px solid color-mix(in srgb, var(--text) 30%, var(--page));
@@ -502,7 +528,7 @@
       inset-inline: 0;
       border-block-start: 2px solid currentColor;
     }
-    #copy-status { margin-block: 0.5rem; }
+    #action-status { margin-block: 0.5rem; }
     #turn-status { margin: 0; }
     #turn-status:not(:empty) { width: fit-content; margin: 0 0 0.5rem auto; }
     #turn-status[data-state="active"]::before {
@@ -542,19 +568,24 @@
   <aside id="reader-settings" aria-label="Reader settings" popover>
     {% for name, options in setting_options.items() %}
     <label>
+      {% if name == 'streaming' %}
+      Stream live replies
+      <input id="reader-streaming" type="checkbox"{% if force_stream %} disabled title="Enabled by --app-server-socket"{% endif %}>
+      {% else %}
       {{ name | capitalize }}
       <select id="reader-{{ name }}">
         {% for value, label in options %}
         <option value="{{ value }}">{{ label }}</option>
         {% endfor %}
       </select>
+      {% endif %}
     </label>
     {% endfor %}
     {% if settings_notice %}
     <p class="settings-notice">{{ settings_notice }}</p>
     {% endif %}
     <p id="settings-save-status" class="settings-notice" role="status" hidden>
-      Could not save settings. Changes apply to this page.
+      Could not save settings.
     </p>
     <button id="show-keyboard-reference" type="button" aria-haspopup="dialog">Keyboard shortcuts</button>
   </aside>
@@ -567,6 +598,9 @@
       <dt><kbd>g</kbd> / <kbd>G</kbd></dt><dd>Top / bottom of the transcript</dd>
       <dt><kbd>o</kbd> / <kbd>O</kbd></dt><dd>Oldest first / oldest last</dd>
       <dt><kbd>c</kbd></dt><dd>Copy the outlined message or fenced code</dd>
+      {% if not force_stream %}
+      <dt><kbd>s</kbd></dt><dd>Toggle live reply streaming</dd>
+      {% endif %}
       {% if threads_url %}
       <dt><kbd>t</kbd></dt><dd>Open the thread picker</dd>
       {% endif %}
@@ -587,7 +621,7 @@
   <template id="tool-run-template">{{ tool_run([], true) }}</template>
   {% endif %}
   <div class="reader-controls">
-    <p id="copy-status" role="status"></p>
+    <p id="action-status" role="status"></p>
     {% if updates_url %}
     {% set turn_labels = {"active": "Turn in progress", "unknown": "Turn status unknown"} %}
     <p id="turn-status" role="status" data-state="{{ turn_status }}"

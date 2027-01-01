@@ -1,15 +1,16 @@
 (() => {
   const transcript = document.getElementById("transcript");
-  const copyStatus = document.getElementById("copy-status");
+  const actionStatus = document.getElementById("action-status");
   const jumpButton = document.getElementById("jump-to-latest");
   const order = document.getElementById("reader-order");
   const width = document.getElementById("reader-width");
+  const streaming = document.getElementById("reader-streaming");
   const settings = document.getElementById("reader-settings");
   const settingsToggle = document.querySelector('[popovertarget="reader-settings"]');
   const threadsButton = document.getElementById("show-thread-picker");
   const shortcutButton = document.getElementById("show-keyboard-reference");
   const shortcutDialog = document.getElementById("keyboard-reference");
-  let copyStatusTimer;
+  let actionStatusTimer;
   let shortcutOpener;
 
   function showShortcuts(opener = document.activeElement) {
@@ -25,15 +26,21 @@
     shortcutOpener?.focus({preventScroll: true});
   });
 
+  function showActionStatus(message) {
+    actionStatus.textContent = message;
+    window.clearTimeout(actionStatusTimer);
+    actionStatusTimer = window.setTimeout(() => { actionStatus.textContent = ""; }, 2500);
+  }
+
+  document.addEventListener("reader-status", (event) => showActionStatus(event.detail));
+
   async function copyText(text, successMessage) {
     try {
       await navigator.clipboard.writeText(text);
-      copyStatus.textContent = successMessage;
+      showActionStatus(successMessage);
     } catch {
-      copyStatus.textContent = "Could not copy to clipboard";
+      showActionStatus("Could not copy to clipboard");
     }
-    window.clearTimeout(copyStatusTimer);
-    copyStatusTimer = window.setTimeout(() => { copyStatus.textContent = ""; }, 2500);
   }
 
   function copyFromButton(button) {
@@ -214,6 +221,11 @@
       return;
     }
     if (event.shiftKey && key !== "G" && key !== "O") return;
+    if (key === "s" && !streaming.disabled) {
+      event.preventDefault();
+      if (!event.repeat) streaming.click();
+      return;
+    }
     if (key === "t" && threadsButton) {
       event.preventDefault();
       threadsButton.click();
@@ -478,7 +490,13 @@
     }, entriesChanged, replace);
   }
 
+  const root = document.documentElement;
+  let streamingEdits = 0;
+  streaming.addEventListener("change", () => { streamingEdits += 1; });
+
   async function poll() {
+    const edits = streamingEdits;
+    const savingStreaming = Object.hasOwn(root.dataset, "savingStreaming");
     try {
       url.searchParams.set("after", cursor);
       url.searchParams.set("revision", revision);
@@ -492,6 +510,12 @@
       revision = update.revision;
       updateStatus.hidden = true;
       updateTurnStatus(update.turn_status);
+      if (!streaming.disabled && !savingStreaming && edits === streamingEdits &&
+          !Object.hasOwn(root.dataset, "savingStreaming")) {
+        streaming.checked = update.streaming_enabled;
+        root.dataset.streaming = streaming.checked ? "on" : "off";
+      }
+      transcript.toggleAttribute("data-streaming", update.streaming === true);
     } catch {
       updateTurnStatus("idle");
       updateStatus.hidden = false;
@@ -501,8 +525,9 @@
   }
 
   function schedulePoll() {
-    const streaming = transcript.hasAttribute("data-streaming") && turnStatus.dataset.state === "active";
-    window.setTimeout(poll, streaming ? 250 : 1000);
+    const streamingTurn = transcript.hasAttribute("data-streaming") &&
+      turnStatus.dataset.state === "active";
+    window.setTimeout(poll, streamingTurn ? 250 : 1000);
   }
 
   jumpButton.addEventListener("click", jumpToLatest);

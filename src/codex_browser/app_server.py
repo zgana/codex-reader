@@ -1,4 +1,4 @@
-"""Observe assistant messages on an explicitly selected Codex App Server."""
+"""Observe assistant messages on a shared Codex App Server."""
 
 import asyncio
 import json
@@ -48,8 +48,13 @@ async def observe_app_server(
     *,
     on_event: Callable[[AppServerEvent], Awaitable[None]],
     on_status: Callable[[str], None],
+    active_only: bool = False,
 ) -> None:
-    """Follow a loaded thread until cancelled, retrying independently of file reads."""
+    """Follow a thread independently of file reads, and release it on cancellation.
+
+    Automatic attachment requires an active turn and releases the subscription
+    at turn end. Each retry checks the server again before resuming.
+    """
     last_status: str | None = None
 
     def report(message: str) -> None:
@@ -67,7 +72,11 @@ async def observe_app_server(
                 close_timeout=1,
                 max_size=8 * 1024 * 1024,
             ) as connection:
-                await _Attachment(connection, thread_id, on_event).follow(report)
+                turn_ended = await _Attachment(connection, thread_id, on_event).follow(
+                    report, active_only=active_only
+                )
+                if turn_ended:
+                    return
         except (OSError, WebSocketException, _AttachmentError) as error:
             await on_event(None)
             detail = str(error).splitlines()
@@ -91,9 +100,11 @@ class _Attachment:
         self._thread_id = thread_id
         self._on_event = on_event
         self._request_id = 0
+        self._subscribing = False
+        self._turn_ended = False
 
-    async def follow(self, report: Callable[[str], None]) -> None:
-        """Subscribe after checking the loaded set, then release the connection's subscription."""
+    async def follow(self, report: Callable[[str], None], *, active_only: bool) -> bool:
+        """Check the thread before resuming and report whether an observed turn ended."""
         await self._request(
             "initialize",
             {
@@ -105,19 +116,30 @@ class _Attachment:
             },
         )
         await self._connection.send(json.dumps({"method": "initialized"}))
-        if not await self._is_loaded():
+        thread = {"threadId": self._thread_id}
+        if active_only:
+            result = await self._request("thread/read", thread)
+            current = result.get("thread")
+            if not isinstance(current, dict) or current.get("id") != self._thread_id:
+                return False
+            status = current.get("status")
+            if not isinstance(status, dict) or status.get("type") != "active":
+                return False
+        elif not await self._is_loaded():
             raise _AttachmentError("the selected thread is not loaded")
 
-        thread = {"threadId": self._thread_id}
+        self._subscribing = True
         try:
             result = await self._request("thread/resume", {**thread, "excludeTurns": True})
             resumed = result.get("thread")
             if not isinstance(resumed, dict) or resumed.get("id") != self._thread_id:
                 raise _AttachmentError("App Server returned a different thread on resume")
             report("Attached to the loaded Codex thread.")
-            while True:
+            while not (active_only and self._turn_ended):
                 await self._dispatch(await self._receive())
+            return True
         finally:
+            self._subscribing = False
             # Even a timed-out resume might have subscribed before its reply arrived.
             with suppress(OSError, WebSocketException, _AttachmentError):
                 await self._request("thread/unsubscribe", thread)
@@ -176,7 +198,8 @@ class _Attachment:
         """Forward assistant and turn lifecycle notifications for the selected thread."""
         params = message.get("params")
         if (
-            "id" in message
+            not self._subscribing
+            or "id" in message
             or not isinstance(params, dict)
             or params.get("threadId") != self._thread_id
         ):
@@ -187,6 +210,7 @@ class _Attachment:
         if method == "turn/completed":
             turn = params.get("turn")
             if isinstance(turn, dict) and isinstance(turn_id := turn.get("id"), str):
+                self._turn_ended = True
                 await self._on_event(
                     TurnEnded(turn_id, turn.get("status") in ("interrupted", "failed"))
                 )
