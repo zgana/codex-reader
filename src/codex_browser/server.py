@@ -1,7 +1,10 @@
 """Serve live transcript pages for one or more open rollouts."""
 
+import asyncio
+import logging
 import sqlite3
-from collections.abc import Awaitable, Callable
+from collections.abc import AsyncIterator, Awaitable, Callable
+from contextlib import asynccontextmanager
 from pathlib import Path
 from socket import socket
 from threading import Lock
@@ -15,6 +18,7 @@ from fastapi import FastAPI, HTTPException, Query, Request
 from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse, Response
 from fastapi.staticfiles import StaticFiles
 
+from .app_server import AssistantEvent, observe_app_server
 from .discovery import find_thread_rollout
 from .render import DEFAULT_TRANSCRIPT_TITLE, render_entry, render_transcript, render_turns
 from .rollout import RolloutReader
@@ -26,6 +30,7 @@ from .threads import list_threads
 _NO_CACHE = {"Cache-Control": "no-store"}
 _SOURCE_CHECK_INTERVAL = 5.0
 _TITLE_CHECK_INTERVAL = 5.0
+_LOGGER = logging.getLogger("uvicorn.error")
 
 
 class ReaderServer(uvicorn.Server):
@@ -140,17 +145,28 @@ def _refresh(transcript: _OpenTranscript, *, check_source: bool = False) -> None
         raise HTTPException(status_code=503, detail=str(error)) from error
 
 
+def _report_assistant_event(event: AssistantEvent) -> None:
+    """Report receipt of streamed text without printing its contents to the terminal."""
+    if event.kind == "delta":
+        _LOGGER.debug("App Server delivered an assistant delta (%d characters).", len(event.text))
+    elif event.kind == "completed":
+        _LOGGER.info(
+            "App Server delivered a complete assistant item (%d characters).", len(event.text)
+        )
+
+
 def create_app(
     rollout_path: Path | None = None,
     *,
     thread_id: str | None = None,
+    app_server_socket: Path | None = None,
     transcripts: TranscriptRegistry | None = None,
     settings_path: Path | None = None,
 ) -> FastAPI:
     """Serve the open transcripts, with an optional initial transcript at the root.
 
-    A caller that opens rollouts after startup can share its registry with the
-    app and use the transcript_page route to build URLs from the returned IDs.
+    A caller can share its registry with the app to open rollouts after startup.
+    An explicit App Server attachment follows only the initial logical thread.
     """
     registry = transcripts if transcripts is not None else TranscriptRegistry()
     settings = SettingsStore(settings_path or state_directory() / "settings.sqlite3")
@@ -159,7 +175,27 @@ def create_app(
         if rollout_path is not None
         else None
     )
-    app = FastAPI(openapi_url=None)
+    if app_server_socket is not None and (selected_id is None or thread_id is None):
+        raise ValueError("App Server attachment requires a file-backed logical thread.")
+
+    @asynccontextmanager
+    async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
+        assert app_server_socket is not None and thread_id is not None
+        async with asyncio.TaskGroup() as group:
+            attachment = group.create_task(
+                observe_app_server(
+                    app_server_socket,
+                    thread_id,
+                    on_event=_report_assistant_event,
+                    on_status=_LOGGER.info,
+                )
+            )
+            try:
+                yield
+            finally:
+                attachment.cancel()
+
+    app = FastAPI(openapi_url=None, lifespan=lifespan if app_server_socket is not None else None)
     app.mount("/static", StaticFiles(directory=Path(__file__).with_name("static")), name="static")
 
     def find_transcript(transcript_id: str) -> _OpenTranscript:

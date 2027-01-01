@@ -11,7 +11,7 @@ Show the complete available conversation when a Codex turn is interrupted and re
 5. [Recover from malformed and unterminated rollout records](../3-done/task-20261231-recover-from-malformed-and-unterminated-rollout-records.md)
 6. [Show when a turn is in progress](../3-done/task-20261231-show-when-a-turn-is-in-progress.md)
 7. [Simplify browser entry updates](../3-done/task-20261231-simplify-browser-entry-updates.md)
-8. [Prototype opt-in attachment to a shared CLI App Server](../1-todo/task-20261231-prototype-opt-in-cli-app-server-attachment.md)
+8. [Prototype opt-in attachment to a shared CLI App Server](../3-done/task-20261231-prototype-opt-in-cli-app-server-attachment.md)
 9. [Render streamed assistant replies in place](../1-todo/task-20261231-render-streamed-assistant-replies-in-place.md)
 
 Use the explicit CLI prototype to verify the attachment lifecycle before considering default integration. Evaluate broader App Server discovery and history against the rollout fallback if Reader adopts the connection. Desktop and VS Code each need a verified observer path before Reader offers streaming for them. [App Server evaluation](../3-done/task-20261231-evaluate-app-server-integration.md)

@@ -43,7 +43,9 @@ class TranscriptSelectionTests(TestCase):
                         result = runner.invoke(app, args, catch_exceptions=False)
 
                     self.assertEqual(result.exit_code, 0, result.output)
-                    make_app.assert_called_once_with(expected, thread_id=thread_id)
+                    make_app.assert_called_once_with(
+                        expected, thread_id=thread_id, app_server_socket=None
+                    )
                     server.return_value.run.assert_called_once()
 
     def test_implicit_selector_launches_in_background_and_opens_browser(self) -> None:
@@ -75,6 +77,29 @@ class TranscriptSelectionTests(TestCase):
         self.assertEqual(result.output.strip(), _URL)
         open_background.assert_called_once_with(Path("saved.jsonl"), thread_id=None)
         open_browser.assert_not_called()
+
+    def test_attachment_runs_in_foreground_with_an_implicit_thread(self) -> None:
+        with TemporaryDirectory() as directory:
+            socket = Path(directory) / "app.sock"
+            rollout = Path(__file__).parent / "fixtures" / "saved-rollout.jsonl"
+            runner = CliRunner(env={"CODEX_THREAD_ID": "target"})
+            with (
+                patch("codex_browser.cli.find_rollout", return_value=rollout),
+                patch("codex_browser.cli.create_app", wraps=create_app) as make_app,
+                patch("codex_browser.cli.ReaderServer") as server,
+                patch("codex_browser.cli.open_background") as background,
+            ):
+                args = ["--app-server-socket", str(socket)]
+                result = runner.invoke(app, args, catch_exceptions=False)
+                self.assertEqual(result.exit_code, 0, result.output)
+                make_app.assert_called_once_with(
+                    rollout, thread_id="target", app_server_socket=socket
+                )
+                server.return_value.run.assert_called_once()
+                background.assert_not_called()
+                for other in (["--background"], ["--file", str(rollout)]):
+                    result = runner.invoke(app, [*args, *other], catch_exceptions=False)
+                    self.assertEqual(result.exit_code, 2, result.output)
 
     def test_stop_does_not_resolve_a_rollout(self) -> None:
         with (

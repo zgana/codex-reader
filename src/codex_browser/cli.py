@@ -34,6 +34,12 @@ def read_transcript(
     foreground: Annotated[
         bool, typer.Option("--foreground", help="Run the server in this terminal.")
     ] = False,
+    app_server_socket: Annotated[
+        Path | None,
+        typer.Option(
+            "--app-server-socket", help="Observe a loaded thread on this Codex Unix socket."
+        ),
+    ] = None,
     no_open: Annotated[
         bool, typer.Option("--no-open", help="Print the URL without opening the browser.")
     ] = False,
@@ -46,6 +52,13 @@ def read_transcript(
         raise typer.BadParameter("Choose one of --file, --thread, or --latest.")
     if background and foreground:
         raise typer.BadParameter("Choose one of --background or --foreground.")
+    if app_server_socket is not None:
+        if background or rollout_path is not None:
+            raise typer.BadParameter(
+                "App Server attachment requires a logical thread and runs in the foreground.",
+                param_hint="--app-server-socket",
+            )
+        app_server_socket = app_server_socket.expanduser().absolute()
 
     selector = "--file"
     try:
@@ -62,10 +75,16 @@ def read_transcript(
                     "Supply --file, --thread, or --latest, or set CODEX_THREAD_ID."
                 )
             rollout_path = find_rollout(thread_id)
-        if background or (not foreground and selectors == 0):
+        if app_server_socket is not None and thread_id is None:
+            raise typer.BadParameter(
+                "The selected rollout has no logical thread ID.", param_hint="--app-server-socket"
+            )
+        if background or (not foreground and selectors == 0 and app_server_socket is None):
             _show_url(open_background(rollout_path, thread_id=thread_id), no_open=no_open)
             return
-        reader_app = create_app(rollout_path, thread_id=thread_id)
+        reader_app = create_app(
+            rollout_path, thread_id=thread_id, app_server_socket=app_server_socket
+        )
     except DaemonError as error:
         typer.echo(str(error), err=True)
         raise typer.Exit(1) from error
