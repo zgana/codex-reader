@@ -1,6 +1,7 @@
 from pathlib import Path, PurePosixPath
 from tempfile import TemporaryDirectory
 from unittest import TestCase
+from unittest.mock import patch
 
 from codex_browser.rollout import RolloutReader, SessionMetadata, parse_rollout
 from codex_browser.transcript import Message, ToolActivity, Turn
@@ -87,6 +88,47 @@ class ParseRolloutTests(TestCase):
 
 
 class RolloutReaderTests(TestCase):
+    def test_undated_turn_recovers_and_late_events_do_not_refresh_it(self) -> None:
+        with TemporaryDirectory() as directory, patch("codex_browser.rollout.time") as clock:
+            clock.return_value = 1000
+            path = Path(directory) / "growing.jsonl"
+            path.write_bytes(
+                b'{"type":"event_msg","payload":{"type":"task_started","turn_id":"first"}}\n'
+                b'{"type":"response_item","payload":{"type":"function_call","call_id":"old","name":"lookup"}}\n'
+            )
+            reader = RolloutReader(path)
+            reader.read_appended()
+            self.assertEqual(reader.turn_status, "unknown")
+
+            with path.open("ab") as source:
+                source.write(
+                    b'{"type":"event_msg","payload":{"type":"task_started","turn_id":"second"}}\n'
+                )
+            reader.read_appended()
+            self.assertEqual(reader.turn_status, "active")
+
+            clock.return_value += 120
+            with path.open("ab") as source:
+                source.write(
+                    b'{"type":"event_msg","payload":{"type":"task_complete","turn_id":"first"}}\n'
+                    b'{"type":"token_usage_record","payload":{"turn_id":"first"}}\n'
+                    b'{"type":"response_item","payload":{"type":"function_call_output","call_id":"old","output":"late"}}\n'
+                )
+            reader.read_appended()
+            self.assertEqual(reader.turn_status, "unknown")
+            self.assertEqual(reader.turns[0].entries[0].output, "late")
+            self.assertEqual(reader.changes[-1].entry.id, "entry-2")
+
+            with path.open("ab") as source:
+                source.write(b'{"type":"turn_context","payload":{"turn_id":"second"}}\n')
+            reader.read_appended()
+            self.assertEqual(reader.turn_status, "active")
+
+            with path.open("ab") as source:
+                source.write(b'{"type":"event_msg","payload":{"type":"turn_aborted"}}\n')
+            reader.read_appended()
+            self.assertEqual(reader.turn_status, "idle")
+
     def test_keeps_the_thread_id_from_the_rollout_header(self) -> None:
         with TemporaryDirectory() as directory:
             path = Path(directory) / "renamed-copy.jsonl"

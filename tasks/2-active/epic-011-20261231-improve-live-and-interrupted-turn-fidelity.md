@@ -9,7 +9,7 @@ Show the complete available conversation when a Codex turn is interrupted and re
 3. [Handle rollout changes in an open transcript](../3-done/task-20261231-handle-rollout-changes-in-an-open-transcript.md)
 4. [Read compressed rollout history](../3-done/task-20261231-read-compressed-rollout-history.md)
 5. [Recover from malformed and unterminated rollout records](../3-done/task-20261231-recover-from-malformed-and-unterminated-rollout-records.md)
-6. [Show when a turn is in progress](../1-todo/task-20261231-show-when-a-turn-is-in-progress.md)
+6. [Show when a turn is in progress](../3-done/task-20261231-show-when-a-turn-is-in-progress.md)
 7. [Simplify browser entry updates](../1-todo/task-20261231-simplify-browser-entry-updates.md)
 8. [Prototype opt-in attachment to a shared CLI App Server](../1-todo/task-20261231-prototype-opt-in-cli-app-server-attachment.md)
 9. [Render streamed assistant replies in place](../1-todo/task-20261231-render-streamed-assistant-replies-in-place.md)

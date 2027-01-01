@@ -467,7 +467,7 @@
       text-align: end;
     }
     .settings-toggle, .reader-controls button, #show-keyboard-reference,
-    #keyboard-reference button, #update-status, #copy-status:not(:empty) {
+    #keyboard-reference button, #update-status, #turn-status:not(:empty), #copy-status:not(:empty) {
       color: var(--text);
       background: var(--page);
       border: 1px solid color-mix(in srgb, var(--text) 30%, var(--page));
@@ -501,6 +501,24 @@
       border-block-start: 2px solid currentColor;
     }
     #copy-status { margin-block: 0.5rem; }
+    #turn-status { margin: 0; }
+    #turn-status:not(:empty) { width: fit-content; margin: 0 0 0.5rem auto; }
+    #turn-status[data-state="active"]::before {
+      content: "";
+      display: inline-block;
+      box-sizing: border-box;
+      width: 0.875em;
+      height: 0.875em;
+      margin-inline-end: 0.5em;
+      vertical-align: -0.05em;
+      border: 0.125em solid currentColor;
+      border-inline-end-color: transparent;
+      border-radius: 50%;
+    }
+    @media (prefers-reduced-motion: no-preference) {
+      #turn-status[data-state="active"]::before { animation: turn-spinner 0.9s linear infinite; }
+    }
+    @keyframes turn-spinner { to { transform: rotate(1turn); } }
     #history-notice { white-space: pre-line; overflow-wrap: anywhere; }
     .settings-toggle, .reader-controls button, #show-keyboard-reference,
     #keyboard-reference button { cursor: pointer; }
@@ -569,6 +587,9 @@
   <div class="reader-controls">
     <p id="copy-status" role="status"></p>
     {% if updates_url %}
+    {% set turn_labels = {"active": "Turn in progress", "unknown": "Turn status unknown"} %}
+    <p id="turn-status" role="status" data-state="{{ turn_status }}"
+       data-active-label="{{ turn_labels.active }}" data-unknown-label="{{ turn_labels.unknown }}">{{ turn_labels.get(turn_status, '') }}</p>
     <p id="update-status" role="status" hidden>Live updates unavailable. Retrying…</p>
     <button id="jump-to-latest" type="button" hidden>Jump to latest</button>
     {% endif %}

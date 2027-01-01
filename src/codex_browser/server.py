@@ -185,6 +185,7 @@ def create_app(
                 saved_settings=saved_settings,
                 settings_notice=settings_notice,
                 history_notice=reader.history_notice,
+                turn_status=reader.turn_status,
                 settings_url=app.url_path_for("save_settings"),
                 threads_url=app.url_path_for("thread_list", transcript_id=transcript_id),
             )
@@ -305,6 +306,7 @@ def create_app(
             cursor = len(reader.changes)
             title = transcript.current_title()
             history_notice = reader.history_notice
+            turn_status = reader.turn_status
         return JSONResponse(
             {
                 "cursor": cursor,
@@ -313,6 +315,7 @@ def create_app(
                 "entries": updates,
                 "title": title,
                 "history_notice": history_notice,
+                "turn_status": turn_status,
             },
             headers=_NO_CACHE,
         )

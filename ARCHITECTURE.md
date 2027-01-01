@@ -29,6 +29,8 @@ Build the thread list on request from the open transcript's Codex sessions direc
 
 Serve the conversation on first load. Then poll roughly once a second for changes since the last update. Append new entries and patch individual entries that have changed. Keep existing DOM nodes in place wherever possible so updates preserve reading position, expanded tool details, and text selection.
 
+The initial page and every poll report turn activity independently of transcript entries. A recorded start owns the indicator until a matching completion or abort, and a newer start takes precedence over events from an earlier turn. Use recorded timestamps or newly observed undated progress for the current turn. After two quiet minutes, or when an unfinished saved turn has no usable timestamps, show “Turn status unknown.” The fixed controls announce status changes and suppress the spinner if polling fails.
+
 When a logical thread switches rollouts, replay its current history and send a replacement transcript to tabs on the previous source revision. Use the rollout filename and physical record position to identify entries that survive the switch. Keep the tab's sort order and restore the visible message or fence at its prior vertical position when it survives. Follow the newest activity if the reader was already there or the reading anchor disappeared.
 
 A newly opened transcript starts at the top. Sort turns, messages, and tool calls in the selected order. Follow new activity at the bottom in oldest-first order and the top in newest-first order. When the reader is elsewhere, preserve their place. Jump to latest goes to the newest activity and resumes following. Keep tool activity available in expandable sections.

@@ -3,9 +3,11 @@
 import json
 from collections.abc import Iterator
 from dataclasses import dataclass
+from datetime import datetime
 from os import fsencode
 from pathlib import Path, PurePath, PurePosixPath, PureWindowsPath
 from sys import maxsize
+from time import time
 from typing import Any, BinaryIO
 from urllib.parse import quote_from_bytes
 
@@ -22,9 +24,10 @@ from .rollout_files import (
     rollout_id,
     rollout_paths,
 )
-from .transcript import Message, ToolActivity, Turn
+from .transcript import Message, ToolActivity, Turn, TurnStatus
 
 _MAX_HEADER_BYTES = 512 * 1024
+_TURN_QUIET_SECONDS = 120
 
 
 class _MalformedRecord(ValueError):
@@ -167,6 +170,7 @@ class RolloutReader:
         self._path = Path(path)
         self._compressed = is_compressed_rollout(self._path)
         self._finished = False
+        self._has_read = False
         self._parser = _RolloutParser(self._path)
         self._offset = 0
         self._line_number = 0
@@ -190,6 +194,11 @@ class RolloutReader:
         """Identify the thread even if the rollout file was moved or renamed."""
         return self._parser.thread_id
 
+    @property
+    def turn_status(self) -> TurnStatus:
+        """Report current turn activity even when no bytes have been appended."""
+        return self._parser.turn_status
+
     def read_appended(self, *, saved: bool = False) -> None:
         """Apply newly finished records, reading from the last byte seen.
 
@@ -200,6 +209,7 @@ class RolloutReader:
         if self._finished:
             return
         accept_saved_tail = self._compressed or (saved and self._offset == 0)
+        observed_at = time() if self._has_read else None
         with open_rollout_stream(self._path) as source:
             if self._offset:
                 source.seek(self._offset)
@@ -216,7 +226,7 @@ class RolloutReader:
                             f"Unexpected data after a saved record at {self._path}:{self._line_number}."
                         )
                 else:
-                    self._read_line(line, terminated=True)
+                    self._read_line(line, terminated=True, observed_at=observed_at)
                 self._partial_line = b""
                 self._offset += len(appended)
             if (
@@ -227,8 +237,11 @@ class RolloutReader:
                 self._partial_line = b""
                 self._awaiting_saved_newline = not self._compressed
         self._finished = self._compressed
+        self._has_read = True
 
-    def _read_line(self, line: bytes, *, terminated: bool) -> bool:
+    def _read_line(
+        self, line: bytes, *, terminated: bool, observed_at: float | None = None
+    ) -> bool:
         """Consume a finished line and remember a diagnostic if it is malformed."""
         number = self._line_number + 1
         try:
@@ -242,8 +255,10 @@ class RolloutReader:
             return False
         if number == 1:
             self._read_history(SessionMetadata.from_record(record))
-        if record is not None and (change := self._parser.read_record(record, number)) is not None:
-            self.changes.append(change)
+        if record is not None:
+            change = self._parser.read_record(record, number, observed_at=observed_at)
+            if change is not None:
+                self.changes.append(change)
         self._line_number = number
         return True
 
@@ -358,6 +373,29 @@ def _history_prefixes(
     return prefixes, None
 
 
+@dataclass
+class _ActiveTurn:
+    """Track the latest marked turn and when Reader last saw progress for it."""
+
+    turn: Turn
+    protocol_id: str | None
+    last_progress: float = float("-inf")
+
+    def observe(self, timestamp: object, observed_at: float | None) -> None:
+        """Use recorded time, or observation time for an undated live append."""
+        when = observed_at
+        if isinstance(timestamp, str):
+            try:
+                recorded = datetime.fromisoformat(timestamp)
+            except ValueError:
+                pass
+            else:
+                if recorded.tzinfo is not None:
+                    when = min(recorded.timestamp(), time())
+        if when is not None:
+            self.last_progress = max(self.last_progress, when)
+
+
 class _RolloutParser:
     """Build turns and keep pending tool calls available for later results.
 
@@ -384,10 +422,23 @@ class _RolloutParser:
             filename = quote_from_bytes(fsencode(stem), safe="")
             self._source_prefix = f"{filename}-"
         self._turn: Turn | None = None
-        self._marked_turn = False
+        self._active_turn: _ActiveTurn | None = None
         self._turn_cwd: PurePath | None = None
 
-    def read_record(self, record: dict[str, Any], line_number: int) -> EntryChange | None:
+    @property
+    def turn_status(self) -> TurnStatus:
+        """Distinguish a quiet unfinished turn from a finished turn."""
+        if self._active_turn is None:
+            return "idle"
+        return (
+            "active"
+            if time() - self._active_turn.last_progress < _TURN_QUIET_SECONDS
+            else "unknown"
+        )
+
+    def read_record(
+        self, record: dict[str, Any], line_number: int, *, observed_at: float | None = None
+    ) -> EntryChange | None:
         """Process a record and report any change to the displayed transcript."""
         position = f"{self._source_prefix}{line_number}"
         payload = record.get("payload")
@@ -396,6 +447,9 @@ class _RolloutParser:
 
         record_type = record.get("type")
         item_type = payload.get("type")
+        turn_id = payload.get("turn_id")
+        if not isinstance(turn_id, str) or not turn_id:
+            turn_id = None
         if record_type == "session_meta":
             session = SessionMetadata.from_payload(payload)
             if self.thread_id is None:
@@ -403,50 +457,107 @@ class _RolloutParser:
             self._session_cwd = session.cwd
             self._paginated_history = payload.get("history_mode") == "paginated"
             return None
-        if record_type == "turn_context":
-            self._turn_cwd = _working_directory(payload.get("cwd"))
-            return None
-        if record_type == "event_msg":
-            if item_type == "task_started":
-                self._turn = Turn(id=f"turn-{position}")
-                if isinstance(turn_id := payload.get("turn_id"), str):
-                    self._protocol_turns[turn_id] = self._turn
-                self._marked_turn = True
-                self._turn_cwd = None
-            elif item_type in ("task_complete", "turn_aborted"):
-                self._turn = None
-                self._marked_turn = False
-                self._turn_cwd = None
-            elif item_type == "item_completed":
-                return self._apply_completion(payload, position)
-            return None
-        if record_type != "response_item":
+        if record_type == "event_msg" and item_type in (
+            "task_started",
+            "task_complete",
+            "turn_aborted",
+        ):
+            self._apply_lifecycle(
+                item_type, turn_id, position, record.get("timestamp"), observed_at
+            )
             return None
 
+        change = None
+        if record_type == "turn_context":
+            if self._active_turn is None or self._matches_active_turn(turn_id):
+                self._turn_cwd = _working_directory(payload.get("cwd"))
+        elif record_type == "event_msg" and item_type == "item_completed":
+            change = self._apply_completion(payload, position)
+        elif record_type == "response_item":
+            change = self._apply_response(payload, position)
+        if self._active_turn is not None and self._is_turn_progress(
+            record_type, item_type, turn_id, change
+        ):
+            self._active_turn.observe(record.get("timestamp"), observed_at)
+        return change
+
+    def _apply_lifecycle(
+        self,
+        event: str,
+        turn_id: str | None,
+        position: str,
+        timestamp: object,
+        observed_at: float | None,
+    ) -> None:
+        """Let the latest start own turn grouping and activity until it ends."""
+        if event == "task_started":
+            self._turn = Turn(id=f"turn-{position}")
+            self._active_turn = _ActiveTurn(self._turn, turn_id)
+            self._active_turn.observe(timestamp, observed_at)
+            if turn_id is not None:
+                self._protocol_turns[turn_id] = self._turn
+            self._turn_cwd = None
+        elif self._active_turn is None or self._matches_active_turn(turn_id):
+            self._turn = None
+            self._active_turn = None
+            self._turn_cwd = None
+
+    def _matches_active_turn(self, turn_id: str | None) -> bool:
+        """Associate legacy records without a turn ID with the current marked turn."""
+        assert self._active_turn is not None
+        return turn_id is None or turn_id == self._active_turn.protocol_id
+
+    def _is_turn_progress(
+        self,
+        record_type: object,
+        item_type: object,
+        turn_id: str | None,
+        change: EntryChange | None,
+    ) -> bool:
+        """Keep late tool results and records for earlier turns out of the activity clock."""
+        assert self._active_turn is not None
+        if turn_id is not None:
+            return self._matches_active_turn(turn_id)
+        if change is not None:
+            return change.turn_id == self._active_turn.turn.id
+        return (
+            record_type == "turn_context"
+            or (record_type == "response_item" and item_type == "reasoning")
+            or (
+                record_type == "event_msg"
+                and item_type in ("token_count", "raw_response_completed")
+            )
+        )
+
+    def _apply_response(self, payload: dict[str, Any], position: str) -> EntryChange | None:
+        """Add a model-visible entry or attach a result to its original call."""
         call_id = payload.get("call_id")
-        if item_type in ("function_call_output", "custom_tool_call_output"):
-            pending = self._pending_calls.pop(call_id, None) if isinstance(call_id, str) else None
-            if pending is None:
-                return None
-            call = pending.entry
-            output = payload.get("output")
-            call.output = output if isinstance(output, str) else _text_blocks(output)
-            if call.completion_record is None:
-                call.command_results = command_results(pending.commands, output, call.output)
-                if call.patch_files:
-                    call.patch_output = patch_output(call.name, output, call.output)
-            return EntryChange(pending.turn_id, call)
+        if payload.get("type") in ("function_call_output", "custom_tool_call_output"):
+            return self._apply_tool_output(call_id, payload.get("output"))
 
         entry = _parse_entry(
             payload, entry_id=f"entry-{position}", cwd=self._turn_cwd or self._session_cwd
         )
         if entry is None:
             return None
-        if isinstance(entry, Message) and entry.role == "user" and not self._marked_turn:
+        if isinstance(entry, Message) and entry.role == "user" and self._active_turn is None:
             self._turn = None
         if isinstance(entry, ToolActivity):
             return self._start_tool(entry, call_id, position)
         return self._append_entry(entry, position)
+
+    def _apply_tool_output(self, call_id: object, output: object) -> EntryChange | None:
+        """Keep model-visible output while preferring structured results in the preview."""
+        pending = self._pending_calls.pop(call_id, None) if isinstance(call_id, str) else None
+        if pending is None:
+            return None
+        call = pending.entry
+        call.output = output if isinstance(output, str) else _text_blocks(output)
+        if call.completion_record is None:
+            call.command_results = command_results(pending.commands, output, call.output)
+            if call.patch_files:
+                call.patch_output = patch_output(call.name, output, call.output)
+        return EntryChange(pending.turn_id, call)
 
     def _start_tool(self, entry: ToolActivity, call_id: object, position: str) -> EntryChange:
         key = (call_id, entry.name) if isinstance(call_id, str) else None

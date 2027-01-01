@@ -14,7 +14,7 @@ from pygments.util import ClassNotFound
 
 from .markdown import message_markdown
 from .settings import SETTING_OPTIONS
-from .transcript import Message, PatchHunk, ToolActivity, Turn
+from .transcript import Message, PatchHunk, ToolActivity, Turn, TurnStatus
 
 DEFAULT_TRANSCRIPT_TITLE = "Codex transcript"
 
@@ -109,6 +109,7 @@ def render_transcript(
     saved_settings: dict[str, str | None] | None = None,
     settings_notice: str | None = None,
     history_notice: str | None = None,
+    turn_status: TurnStatus = "idle",
     settings_url: str | None = None,
     threads_url: str | None = None,
 ) -> str:
@@ -123,6 +124,7 @@ def render_transcript(
         saved_settings=saved_settings or {},
         settings_notice=settings_notice,
         history_notice=history_notice,
+        turn_status=turn_status,
         settings_url=settings_url,
         threads_url=threads_url,
     )

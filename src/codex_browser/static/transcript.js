@@ -262,6 +262,8 @@
 
   if (!transcript.dataset.updatesUrl) return;
   const updateStatus = document.getElementById("update-status");
+  const turnStatus = document.getElementById("turn-status");
+  const turnLabels = {active: turnStatus.dataset.activeLabel, unknown: turnStatus.dataset.unknownLabel};
   const heading = document.getElementById("transcript-title");
   const historyNotice = document.getElementById("history-notice");
   const url = new URL(transcript.dataset.updatesUrl, window.location.href);
@@ -382,6 +384,12 @@
     return target;
   }
 
+  function updateTurnStatus(state) {
+    if (turnStatus.dataset.state === state) return;
+    turnStatus.dataset.state = state;
+    turnStatus.textContent = turnLabels[state] ?? "";
+  }
+
   async function poll() {
     try {
       url.searchParams.set("after", cursor);
@@ -392,7 +400,7 @@
       }
       const {
         cursor: nextCursor, revision: nextRevision, replacement, entries, title,
-        history_notice: notice,
+        history_notice: notice, turn_status: state,
       } = await response.json();
       const replace = typeof replacement === "string";
       const titleChanged = typeof title === "string" && heading.textContent !== title;
@@ -437,7 +445,9 @@
       cursor = nextCursor;
       revision = nextRevision;
       updateStatus.hidden = true;
+      updateTurnStatus(state);
     } catch {
+      updateTurnStatus("idle");
       updateStatus.hidden = false;
     } finally {
       window.setTimeout(poll, 1000);

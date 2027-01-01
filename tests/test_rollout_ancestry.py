@@ -3,6 +3,7 @@ import json
 import re
 import sqlite3
 from contextlib import closing
+from datetime import UTC, datetime
 from os import utime
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -350,6 +351,59 @@ class RolloutAncestryTests(TestCase):
         status, page = asyncio.run(get(reader_app, "/"))
         self.assertEqual(status, 200)
         self.assertIn("Skipped malformed rollout record", page)
+
+    def test_turn_status_on_initial_page_and_empty_polls(self) -> None:
+        started = datetime(2026, 12, 31, tzinfo=UTC)
+        start = {
+            "timestamp": started.isoformat(),
+            "type": "event_msg",
+            "payload": {"type": "task_started", "turn_id": "first"},
+        }
+        self.first.write_bytes(header() + json.dumps(start).encode() + b"\n")
+        with patch("codex_browser.rollout.time") as clock:
+            clock.return_value = started.timestamp() + 119
+            reader_app = create_app(self.first, settings_path=self.home / "settings.sqlite3")
+            status, page = asyncio.run(get(reader_app, "/"))
+            self.assertEqual(status, 200)
+            self.assertIn('id="turn-status" role="status" data-state="active"', page)
+            self.assertIn(">Turn in progress</p>", page)
+            url = page.split('data-updates-url="', 1)[1].split('"', 1)[0] + "?after=0"
+
+            clock.return_value += 1
+            status, body = asyncio.run(get(reader_app, url))
+            self.assertEqual(status, 200)
+            quiet = json.loads(body)
+            self.assertEqual(
+                (quiet["turn_status"], quiet["entries"], quiet["cursor"]), ("unknown", [], 0)
+            )
+
+            moved = self.first.with_suffix(".hidden")
+            self.first.rename(moved)
+            status, _ = asyncio.run(get(reader_app, url))
+            self.assertEqual(status, 503)
+            moved.rename(self.first)
+            with self.first.open("ab") as source:
+                source.write(record(2, "token_usage_record", {"turn_id": "first"}))
+            status, body = asyncio.run(get(reader_app, url))
+            self.assertEqual(status, 200)
+            recovered = json.loads(body)
+            self.assertEqual(
+                (recovered["turn_status"], recovered["entries"], recovered["cursor"]),
+                ("active", [], 0),
+            )
+
+            with self.first.open("ab") as source:
+                source.write(
+                    record(3, "event_msg", {"type": "turn_aborted", "turn_id": "first"})
+                    + record(4, "event_msg", {"type": "task_started", "turn_id": "retry"})
+                    + record(5, "event_msg", {"type": "task_complete", "turn_id": "retry"})
+                )
+            status, body = asyncio.run(get(reader_app, url))
+            self.assertEqual(status, 200)
+            finished = json.loads(body)
+            self.assertEqual(
+                (finished["turn_status"], finished["entries"], finished["cursor"]), ("idle", [], 0)
+            )
 
     def test_cycle_is_reported_without_replaying_the_source(self) -> None:
         self.first.write_bytes(header(0, position(RETRY, self.retry.stat().st_size, 6)))
