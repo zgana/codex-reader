@@ -180,7 +180,7 @@ def _report_assistant_event(event: AssistantEvent) -> None:
     if event.kind == "delta":
         _LOGGER.debug("App Server delivered an assistant delta (%d characters).", len(event.text))
     elif event.kind == "completed":
-        _LOGGER.info(
+        _LOGGER.debug(
             "App Server delivered a complete assistant item (%d characters).", len(event.text)
         )
 
@@ -203,7 +203,7 @@ async def _follow_transcript(
             socket_path,
             transcript.thread_id,
             on_event=on_event,
-            on_status=_LOGGER.info,
+            on_status=_LOGGER.log,
             active_only=active_only,
         )
     finally:

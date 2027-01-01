@@ -6,6 +6,7 @@ from collections.abc import Awaitable, Callable
 from contextlib import suppress
 from dataclasses import dataclass
 from importlib.metadata import version
+from logging import DEBUG, INFO
 from pathlib import Path
 from typing import Any, Literal
 
@@ -47,7 +48,7 @@ async def observe_app_server(
     thread_id: str,
     *,
     on_event: Callable[[AppServerEvent], Awaitable[None]],
-    on_status: Callable[[str], None],
+    on_status: Callable[[int, str], None],
     active_only: bool = False,
 ) -> None:
     """Follow a thread independently of file reads, and release it on cancellation.
@@ -57,11 +58,11 @@ async def observe_app_server(
     """
     last_status: str | None = None
 
-    def report(message: str) -> None:
+    def report(level: int, message: str) -> None:
         nonlocal last_status
-        if last_status != message:
+        if level == DEBUG or last_status != message:
             last_status = message
-            on_status(message)
+            on_status(level, message)
 
     while True:
         try:
@@ -82,7 +83,8 @@ async def observe_app_server(
             detail = str(error).splitlines()
             reason = detail[0] if detail else "connection timed out"
             report(
-                f"App Server attachment unavailable ({reason}). Reading the rollout while retrying."
+                INFO,
+                f"App Server attachment unavailable ({reason}). Reading the rollout while retrying.",
             )
         await asyncio.sleep(_RETRY_DELAY)
 
@@ -103,7 +105,7 @@ class _Attachment:
         self._subscribing = False
         self._turn_ended = False
 
-    async def follow(self, report: Callable[[str], None], *, active_only: bool) -> bool:
+    async def follow(self, report: Callable[[int, str], None], *, active_only: bool) -> bool:
         """Check the thread before resuming and report whether an observed turn ended."""
         await self._request(
             "initialize",
@@ -134,7 +136,7 @@ class _Attachment:
             resumed = result.get("thread")
             if not isinstance(resumed, dict) or resumed.get("id") != self._thread_id:
                 raise _AttachmentError("App Server returned a different thread on resume")
-            report("Attached to the loaded Codex thread.")
+            report(DEBUG, "Attached to the loaded Codex thread.")
             while not (active_only and self._turn_ended):
                 await self._dispatch(await self._receive())
             return True
@@ -142,7 +144,9 @@ class _Attachment:
             self._subscribing = False
             # Even a timed-out resume might have subscribed before its reply arrived.
             with suppress(OSError, WebSocketException, _AttachmentError):
-                await self._request("thread/unsubscribe", thread)
+                result = await self._request("thread/unsubscribe", thread)
+                if result.get("status") == "unsubscribed":
+                    report(DEBUG, "Detached from the Codex thread.")
 
     async def _is_loaded(self) -> bool:
         """Check all pages of the loaded set without opening a saved thread."""

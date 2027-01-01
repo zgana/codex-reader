@@ -1,6 +1,7 @@
 import asyncio
 import json
 from contextlib import asynccontextmanager, suppress
+from logging import DEBUG, INFO
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest import IsolatedAsyncioTestCase
@@ -42,8 +43,10 @@ class _Socket:
             result = {"thread": {"id": "target"}}
             for event in self.events:
                 self.incoming.put_nowait(json.dumps(event))
-        elif method == "thread/unsubscribe" and self.disconnect:
-            raise ConnectionResetError("disconnected")
+        elif method == "thread/unsubscribe":
+            if self.disconnect:
+                raise ConnectionResetError("disconnected")
+            result = {"status": "unsubscribed"}
         self.incoming.put_nowait(json.dumps({"id": message["id"], "result": result}))
         if method == "thread/resume" and self.disconnect:
             self.incoming.put_nowait(ConnectionResetError("disconnected"))
@@ -65,6 +68,7 @@ class AppServerTests(IsolatedAsyncioTestCase):
         active = _Socket(ended, status="active")
         connections = iter([idle, active])
         events = []
+        reports = []
 
         @asynccontextmanager
         async def connect(*args, **kwargs):
@@ -82,13 +86,20 @@ class AppServerTests(IsolatedAsyncioTestCase):
                     Path("fixture.sock"),
                     "target",
                     on_event=receive,
-                    on_status=lambda _: None,
+                    on_status=lambda level, message: reports.append((level, message)),
                     active_only=True,
                 ),
                 2,
             )
 
         self.assertEqual(events, [TurnEnded("turn", interrupted=False)])
+        self.assertEqual(
+            reports,
+            [
+                (DEBUG, "Attached to the loaded Codex thread."),
+                (DEBUG, "Detached from the Codex thread."),
+            ],
+        )
         self.assertEqual([message["method"] for message in idle.sent[2:]], ["thread/read"])
         self.assertEqual(
             [message["method"] for message in active.sent[2:]],
@@ -149,8 +160,8 @@ class AppServerTests(IsolatedAsyncioTestCase):
             self.assertIsNone(kwargs["proxy"])
             yield next(connections)
 
-        def report(status):
-            reports.append(status)
+        def report(level, status):
+            reports.append((level, status))
             if len(reports) == 3:
                 connected.set()
 
@@ -186,7 +197,9 @@ class AppServerTests(IsolatedAsyncioTestCase):
                 TurnEnded("turn", interrupted=True),
             ],
         )
-        self.assertIn("Reading the rollout", reports[1])
+        self.assertEqual([level for level, _ in reports], [DEBUG, INFO, DEBUG, DEBUG])
+        self.assertIn("Reading the rollout", reports[1][1])
+        self.assertIn("Detached", reports[-1][1])
         for connection in (first, second):
             self.assertEqual(
                 [message["method"] for message in connection.sent],
@@ -224,13 +237,13 @@ class AppServerTests(IsolatedAsyncioTestCase):
                             raise FileNotFoundError("endpoint missing")
                         yield connection
 
-                    def report(status, ready=checked):
-                        if "Reading the rollout" in status:
+                    def report(level, status, ready=checked):
+                        if level == INFO and "Reading the rollout" in status:
                             ready.set()
 
                     with (
                         patch("codex_browser.app_server.unix_connect", connect),
-                        patch("codex_browser.server._LOGGER.info", side_effect=report),
+                        patch("codex_browser.server._LOGGER.log", side_effect=report),
                     ):
                         async with reader_app.router.lifespan_context(reader_app):
                             await asyncio.wait_for(checked.wait(), 2)
