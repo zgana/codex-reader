@@ -27,6 +27,10 @@ from .transcript import Message, ToolActivity, Turn
 _MAX_HEADER_BYTES = 512 * 1024
 
 
+class _MalformedRecord(ValueError):
+    """Identify a line that cannot be decoded as a rollout record."""
+
+
 @dataclass(frozen=True)
 class HistoryBase:
     """Keep the physical source ID and the exclusive bounds recorded by Codex."""
@@ -113,7 +117,10 @@ def read_session_header(path: Path) -> SessionMetadata:
         line = source.readline(_MAX_HEADER_BYTES)
     if len(line) == _MAX_HEADER_BYTES and not line.endswith(b"\n"):
         return SessionMetadata()
-    return SessionMetadata.from_record(_decode_record(path, 1, line))
+    try:
+        return SessionMetadata.from_record(_decode_record(path, 1, line))
+    except _MalformedRecord:
+        return SessionMetadata()
 
 
 def parse_rollout(path: str | Path) -> list[Turn]:
@@ -123,7 +130,9 @@ def parse_rollout(path: str | Path) -> list[Turn]:
     Report invalid JSON on lines that end with a newline.
     """
     reader = RolloutReader(path)
-    reader._read(saved=True)
+    reader.read_appended(saved=True)
+    if reader._record_errors:
+        raise ValueError(reader._record_errors[0])
     return reader.turns
 
 
@@ -153,14 +162,23 @@ class RolloutReader:
 
     def __init__(self, path: str | Path) -> None:
         self.changes: list[EntryChange] = []
-        self.history_notice: str | None = None
+        self._ancestry_notice: str | None = None
+        self._record_errors: list[str] = []
         self._path = Path(path)
         self._compressed = is_compressed_rollout(self._path)
         self._finished = False
         self._parser = _RolloutParser(self._path)
-        self._initialized = False
         self._offset = 0
+        self._line_number = 0
         self._partial_line = b""
+        self._awaiting_saved_newline = False
+
+    @property
+    def history_notice(self) -> str | None:
+        """Explain missing history and locate any skipped rollout records."""
+        notices = [self._ancestry_notice] if self._ancestry_notice else []
+        notices.extend(self._record_errors)
+        return "\n".join(notices) or None
 
     @property
     def turns(self) -> list[Turn]:
@@ -172,42 +190,73 @@ class RolloutReader:
         """Identify the thread even if the rollout file was moved or renamed."""
         return self._parser.thread_id
 
-    def read_appended(self) -> None:
-        """Apply newly finished records, reading from the last byte seen."""
-        self._read()
+    def read_appended(self, *, saved: bool = False) -> None:
+        """Apply newly finished records, reading from the last byte seen.
 
-    def _read(self, *, saved: bool = False) -> None:
+        On the initial read of saved history, also accept a valid record at
+        EOF. If the file later grows, its closing newline belongs to that
+        record and must not advance the physical line number again.
+        """
         if self._finished:
             return
+        accept_saved_tail = self._compressed or (saved and self._offset == 0)
         with open_rollout_stream(self._path) as source:
             if self._offset:
                 source.seek(self._offset)
             for appended in source:
                 line = self._partial_line + appended
-                if saved or self._compressed or line.endswith(b"\n"):
-                    if not self._initialized:
-                        header = SessionMetadata.from_record(_decode_record(self._path, 1, line))
-                        self._read_history(header)
-                        self._initialized = True
-                    change = self._parser.read_line(line)
-                    if change is not None:
-                        self.changes.append(change)
-                    self._partial_line = b""
-                else:
+                if not line.endswith(b"\n"):
                     self._partial_line = line
+                    self._offset += len(appended)
+                    break
+                if self._awaiting_saved_newline:
+                    self._awaiting_saved_newline = False
+                    if line.strip(b" \t\r\n"):
+                        self._record_errors.append(
+                            f"Unexpected data after a saved record at {self._path}:{self._line_number}."
+                        )
+                else:
+                    self._read_line(line, terminated=True)
+                self._partial_line = b""
                 self._offset += len(appended)
+            if (
+                accept_saved_tail
+                and self._partial_line
+                and self._read_line(self._partial_line, terminated=False)
+            ):
+                self._partial_line = b""
+                self._awaiting_saved_newline = not self._compressed
         self._finished = self._compressed
+
+    def _read_line(self, line: bytes, *, terminated: bool) -> bool:
+        """Consume a finished line and remember a diagnostic if it is malformed."""
+        number = self._line_number + 1
+        try:
+            record = _decode_record(self._path, number, line)
+        except _MalformedRecord as error:
+            if not terminated:
+                return False
+            self._record_errors.append(f"Skipped malformed rollout record at {error}")
+            record = None
+        if record is None and not terminated:
+            return False
+        if number == 1:
+            self._read_history(SessionMetadata.from_record(record))
+        if record is not None and (change := self._parser.read_record(record, number)) is not None:
+            self.changes.append(change)
+        self._line_number = number
+        return True
 
     def _read_history(self, header: SessionMetadata) -> None:
         """Read ancestor prefixes once and keep later ranges if an older one fails."""
         if header.history_base is None:
             return
-        prefixes, self.history_notice = _history_prefixes(self._path, header.history_base)
+        prefixes, self._ancestry_notice = _history_prefixes(self._path, header.history_base)
         for prefix in reversed(prefixes):
             try:
                 self._read_prefix(prefix)
             except (OSError, ValueError, RecursionError) as error:
-                self.history_notice = f"Partial history. {error}"
+                self._ancestry_notice = f"Partial history. {error}"
                 self._parser = _RolloutParser(self._path)
                 self.changes.clear()
         self._parser.start_segment(self._path)
@@ -217,8 +266,16 @@ class RolloutReader:
         """Apply records only when their byte and ordinal bounds agree."""
         self._parser.start_segment(prefix.path)
         with open_rollout_stream(prefix.path) as source:
-            for line, ordinal in prefix.records(source):
-                if (change := self._parser.read_line(line, ordinal=ordinal)) is not None:
+            for number, (line, ordinal) in enumerate(prefix.records(source), start=1):
+                record = _decode_record(prefix.path, number, line)
+                recorded = record.get("ordinal") if record is not None else None
+                if type(recorded) is not int or recorded != ordinal:
+                    raise ValueError(
+                        f"Invalid history cutoff in {prefix.path.name} at line {number}. "
+                        f"Expected ordinal {ordinal}."
+                    )
+                assert record is not None
+                if (change := self._parser.read_record(record, number)) is not None:
                     self.changes.append(change)
 
 
@@ -320,9 +377,7 @@ class _RolloutParser:
         self._paginated_history = False
 
     def start_segment(self, path: Path) -> None:
-        """Start a physical file with its own line numbers and turn context."""
-        self._path = path
-        self._line_number = 0
+        """Start a physical file with its own entry IDs and turn context."""
         self._source_prefix = ""
         if is_session_rollout(path):
             stem = plain_rollout_path(path).stem.removeprefix("rollout-")
@@ -332,23 +387,9 @@ class _RolloutParser:
         self._marked_turn = False
         self._turn_cwd: PurePath | None = None
 
-    def read_line(self, line: bytes, *, ordinal: int | None = None) -> EntryChange | None:
-        """Process a line and report any change to the displayed transcript."""
-        line_number = self._line_number + 1
-        record = _decode_record(self._path, line_number, line)
-        if ordinal is not None:
-            recorded = record.get("ordinal") if record is not None else None
-            if type(recorded) is not int or recorded != ordinal:
-                raise ValueError(
-                    f"Invalid history cutoff in {self._path.name} at line {line_number}. "
-                    f"Expected ordinal {ordinal}."
-                )
+    def read_record(self, record: dict[str, Any], line_number: int) -> EntryChange | None:
+        """Process a record and report any change to the displayed transcript."""
         position = f"{self._source_prefix}{line_number}"
-        change = self._apply_record(position, record) if record is not None else None
-        self._line_number = line_number
-        return change
-
-    def _apply_record(self, position: str, record: dict[str, Any]) -> EntryChange | None:
         payload = record.get("payload")
         if not isinstance(payload, dict):
             return None
@@ -472,16 +513,16 @@ class _RolloutParser:
 
 
 def _decode_record(path: Path, line_number: int, line: bytes) -> dict[str, Any] | None:
-    """Decode a JSON record and locate errors in finished lines."""
+    """Decode one JSON object and locate any decoding error."""
     if not line.strip():
         return None
     try:
         record = json.loads(line.decode("utf-8"))
-    except (json.JSONDecodeError, UnicodeDecodeError) as error:
-        if not line.endswith(b"\n"):
-            return None
-        raise ValueError(f"{path}:{line_number}: invalid JSON: {error}") from error
-    return record if isinstance(record, dict) else None
+    except (ValueError, RecursionError) as error:
+        raise _MalformedRecord(f"{path}:{line_number}: invalid JSON: {error}") from error
+    if not isinstance(record, dict):
+        raise _MalformedRecord(f"{path}:{line_number}: expected a JSON object.")
+    return record
 
 
 def _working_directory(value: object) -> PurePath | None:

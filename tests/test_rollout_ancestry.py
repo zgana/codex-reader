@@ -323,6 +323,34 @@ class RolloutAncestryTests(TestCase):
         self.assertEqual(len(updates["entries"]), 2)
         self.assertIn("Retried prompt", updates["entries"][0]["html"])
 
+    def test_saved_final_record_appears_on_open_and_is_not_repeated_on_append(self) -> None:
+        self.retry.write_bytes(self.retry.read_bytes().removesuffix(b"\n"))
+        reader_app = create_app(self.retry, settings_path=self.home / "settings.sqlite3")
+        status, page = asyncio.run(get(reader_app, "/"))
+        self.assertEqual(status, 200)
+        self.assert_retried_page(page)
+        url = page.split('data-updates-url="', 1)[1].split('"', 1)[0]
+        cursor = page.split('data-cursor="', 1)[1].split('"', 1)[0]
+
+        with self.retry.open("ab") as source:
+            source.write(b'\r\n{"type":\n' + message(7, "Later reply", "assistant"))
+        status, body = asyncio.run(get(reader_app, f"{url}?after={cursor}"))
+        self.assertEqual(status, 200)
+        updates = json.loads(body)
+        self.assertIn(f"{self.retry.resolve()}:4: invalid JSON", updates["history_notice"])
+        (entry,) = updates["entries"]
+        self.assertTrue(entry["entry_id"].endswith("-5"))
+        self.assertIn("Later reply", entry["html"])
+
+        status, body = asyncio.run(get(reader_app, f"{url}?after={updates['cursor']}"))
+        self.assertEqual(status, 200)
+        unchanged = json.loads(body)
+        self.assertEqual(unchanged["entries"], [])
+        self.assertEqual(unchanged["history_notice"], updates["history_notice"])
+        status, page = asyncio.run(get(reader_app, "/"))
+        self.assertEqual(status, 200)
+        self.assertIn("Skipped malformed rollout record", page)
+
     def test_cycle_is_reported_without_replaying_the_source(self) -> None:
         self.first.write_bytes(header(0, position(RETRY, self.retry.stat().st_size, 6)))
         reader = RolloutReader(self.retry)

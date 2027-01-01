@@ -1,6 +1,6 @@
 # Recover from malformed and unterminated rollout records
 
-Keep the transcript readable when a complete line is malformed. Accept a valid final record in saved history when the file ends without a newline, and retain partial bytes while following a growing file. [Rollout compatibility review](../3-done/task-20261231-review-rollout-compatibility.md)
+Keep the transcript readable when a complete line is malformed. Accept a valid final record in saved history when the file ends without a newline, and retain partial bytes while following a growing file. [Rollout compatibility review](task-20261231-review-rollout-compatibility.md)
 
 ## Done when
 

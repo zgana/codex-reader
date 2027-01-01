@@ -182,17 +182,36 @@ class RolloutReaderTests(TestCase):
             )
             self.assertEqual(reader.turns, parse_rollout(FIXTURE))
 
-    def test_retrying_a_malformed_line_does_not_repeat_earlier_records(self) -> None:
+    def test_skips_malformed_complete_lines_and_preserves_physical_line_numbers(self) -> None:
         lines = FIXTURE.read_bytes().splitlines(keepends=True)
         with TemporaryDirectory() as directory:
             path = Path(directory) / "broken.jsonl"
-            path.write_bytes(lines[4] + b'{"type":\n')
+            path.write_bytes(lines[4] + b'{"type":\n' + lines[11] + b"\xff")
             reader = RolloutReader(path)
+            reader.read_appended()
+            self.assertIn(f"{path}:2: invalid JSON", reader.history_notice)
+            self.assertNotIn(f"{path}:4:", reader.history_notice)
+            self.assertEqual([change.entry.id for change in reader.changes], ["entry-1", "entry-3"])
 
-            for _ in range(2):
-                with self.assertRaisesRegex(ValueError, r":2: invalid JSON"):
-                    reader.read_appended()
-                self.assertEqual(
-                    reader.turns,
-                    [Turn("turn-1", [Message("entry-1", "assistant", "I’ll check the index.")])],
-                )
+            with path.open("ab") as source:
+                source.write(b"\n" + lines[16])
+            reader.read_appended()
+            reader.read_appended()
+            self.assertEqual(reader.history_notice.count(f"{path}:2: invalid JSON"), 1)
+            self.assertEqual(reader.history_notice.count(f"{path}:4: invalid JSON"), 1)
+            self.assertEqual(
+                reader.turns,
+                [
+                    Turn(
+                        "turn-1",
+                        [
+                            Message("entry-1", "assistant", "I’ll check the index."),
+                            Message("entry-3", "assistant", "**Note B** is ready."),
+                            Message("entry-5", "assistant", "You’re welcome."),
+                        ],
+                    )
+                ],
+            )
+            self.assertEqual(
+                [change.entry.id for change in reader.changes], ["entry-1", "entry-3", "entry-5"]
+            )

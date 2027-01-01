@@ -48,7 +48,7 @@ class _OpenTranscript:
 
     def __init__(self, path: Path, thread_names: ThreadNames, thread_id: str | None) -> None:
         self.reader = RolloutReader(path)
-        self.reader.read_appended()
+        self.reader.read_appended(saved=thread_id is None)
         self.lock = Lock()
         self.thread_names = thread_names
         self.sessions = thread_names.sessions
