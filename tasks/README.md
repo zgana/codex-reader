@@ -7,4 +7,5 @@
 - Mention a dependency in a task only if the epic’s sequence doesn’t capture it, such as a dependency on a task in another epic.
 
 Move tickets through `1-todo/`, `2-active/`, and `3-done/` as their status
-changes. Update relative links when tickets move.
+changes. When an epic is completed, the epic and its tasks can be moved to
+`4-archive/`. Update relative links when tickets move.
