@@ -6,7 +6,7 @@ from tempfile import TemporaryDirectory
 from unittest import IsolatedAsyncioTestCase
 from unittest.mock import patch
 
-from codex_browser.app_server import AssistantEvent, observe_app_server
+from codex_browser.app_server import AssistantEvent, TurnEnded, observe_app_server
 from codex_browser.server import create_app
 
 
@@ -89,7 +89,11 @@ class AppServerTests(IsolatedAsyncioTestCase):
             },
         }
         first = _Socket(unrelated, approval, delta, disconnect=True)
-        second = _Socket(snapshot, completed)
+        ended = {
+            "method": "turn/completed",
+            "params": {"threadId": "target", "turn": {"id": "turn", "status": "interrupted"}},
+        }
+        second = _Socket(snapshot, completed, ended)
         connections = iter([first, second])
         connected = asyncio.Event()
         events = []
@@ -106,6 +110,9 @@ class AppServerTests(IsolatedAsyncioTestCase):
             if len(reports) == 3:
                 connected.set()
 
+        async def receive(event):
+            events.append(event)
+
         with (
             patch("codex_browser.app_server.unix_connect", connect),
             patch("codex_browser.app_server._RETRY_DELAY", 0),
@@ -114,7 +121,7 @@ class AppServerTests(IsolatedAsyncioTestCase):
                 observe_app_server(
                     Path("fixture.sock"),
                     "target",
-                    on_event=events.append,
+                    on_event=receive,
                     on_status=report,
                 )
             )
@@ -129,8 +136,10 @@ class AppServerTests(IsolatedAsyncioTestCase):
             events,
             [
                 AssistantEvent("delta", "turn", "reply", " after join"),
+                None,
                 AssistantEvent("started", "turn", "reply", "Full reply"),
                 AssistantEvent("completed", "turn", "reply", "Full reply after reconnect."),
+                TurnEnded("turn", interrupted=True),
             ],
         )
         self.assertIn("Reading the rollout", reports[1])

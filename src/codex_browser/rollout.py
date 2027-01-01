@@ -11,6 +11,7 @@ from time import time
 from typing import Any, BinaryIO
 from urllib.parse import quote_from_bytes
 
+from .app_server import AppServerEvent, AssistantEvent
 from .commands import RecordedCommand, command_results, recorded_commands
 from .completions import completed_tool
 from .patches import patch_output, recorded_patch
@@ -24,6 +25,7 @@ from .rollout_files import (
     rollout_id,
     rollout_paths,
 )
+from .streaming import AssistantStream
 from .transcript import Message, ToolActivity, Turn, TurnStatus
 
 _MAX_HEADER_BYTES = 512 * 1024
@@ -141,7 +143,7 @@ def parse_rollout(path: str | Path) -> list[Turn]:
 
 @dataclass(frozen=True)
 class EntryChange:
-    """Identify an entry that was inserted or gained a tool result."""
+    """Identify an entry that was inserted or updated in its turn."""
 
     turn_id: str
     entry: Message | ToolActivity
@@ -163,7 +165,7 @@ class RolloutReader:
     archive is saved history, so decode it once and reuse its parsed contents.
     """
 
-    def __init__(self, path: str | Path) -> None:
+    def __init__(self, path: str | Path, *, streaming: bool = False) -> None:
         self.changes: list[EntryChange] = []
         self._ancestry_notice: str | None = None
         self._record_errors: list[str] = []
@@ -171,7 +173,8 @@ class RolloutReader:
         self._compressed = is_compressed_rollout(self._path)
         self._finished = False
         self._has_read = False
-        self._parser = _RolloutParser(self._path)
+        self._streaming = streaming
+        self._parser = _RolloutParser(self._path, streaming=streaming)
         self._offset = 0
         self._line_number = 0
         self._partial_line = b""
@@ -238,6 +241,12 @@ class RolloutReader:
                 self._awaiting_saved_newline = not self._compressed
         self._finished = self._compressed
         self._has_read = True
+        self.changes.extend(self._parser.assistant_changes())
+
+    def observe_assistant(self, event: AppServerEvent) -> None:
+        """Publish stream updates through the same cursor as rollout records."""
+        self._parser.observe_assistant(event)
+        self.changes.extend(self._parser.assistant_changes())
 
     def _read_line(
         self, line: bytes, *, terminated: bool, observed_at: float | None = None
@@ -272,7 +281,7 @@ class RolloutReader:
                 self._read_prefix(prefix)
             except (OSError, ValueError, RecursionError) as error:
                 self._ancestry_notice = f"Partial history. {error}"
-                self._parser = _RolloutParser(self._path)
+                self._parser = _RolloutParser(self._path, streaming=self._streaming)
                 self.changes.clear()
         self._parser.start_segment(self._path)
         self._parser.thread_id = header.thread_id
@@ -404,7 +413,7 @@ class _RolloutParser:
     identities of records it replaced.
     """
 
-    def __init__(self, path: Path) -> None:
+    def __init__(self, path: Path, *, streaming: bool) -> None:
         self.turns: list[Turn] = []
         self.thread_id: str | None = None
         self.start_segment(path)
@@ -413,6 +422,7 @@ class _RolloutParser:
         self._protocol_turns: dict[str, Turn] = {}
         self._operations: dict[tuple[str, str], EntryChange] = {}
         self._paginated_history = False
+        self._assistant_stream = AssistantStream() if streaming else None
 
     def start_segment(self, path: Path) -> None:
         """Start a physical file with its own entry IDs and turn context."""
@@ -428,13 +438,45 @@ class _RolloutParser:
     @property
     def turn_status(self) -> TurnStatus:
         """Distinguish a quiet unfinished turn from a finished turn."""
+        stream = self._assistant_stream
         if self._active_turn is None:
-            return "idle"
-        return (
-            "active"
-            if time() - self._active_turn.last_progress < _TURN_QUIET_SECONDS
-            else "unknown"
-        )
+            if stream is None or stream.current_turn is None:
+                return "idle"
+            last_progress = stream.last_progress
+        else:
+            if stream is not None and self._active_turn.protocol_id in stream.ended_turns:
+                return "idle"
+            last_progress = self._active_turn.last_progress
+        return "active" if time() - last_progress < _TURN_QUIET_SECONDS else "unknown"
+
+    def observe_assistant(self, event: AppServerEvent) -> None:
+        """Track streaming activity even if there is no complete prefix to display."""
+        stream = self._assistant_stream
+        if stream is None:
+            return
+        observed_at = time()
+        stream.receive(event, observed_at)
+        if (
+            isinstance(event, AssistantEvent)
+            and self._active_turn is not None
+            and self._active_turn.protocol_id == event.turn_id
+        ):
+            self._active_turn.observe(None, observed_at)
+
+    def assistant_changes(self) -> Iterator[EntryChange]:
+        """Place new replies inside their recorded turn as soon as it is available."""
+        if self._assistant_stream is None:
+            return
+        for protocol_id, message, already_visible in self._assistant_stream.changes(
+            self._protocol_turns.keys()
+        ):
+            turn = self._protocol_turns[protocol_id]
+            if already_visible:
+                yield EntryChange(turn.id, message)
+            else:
+                turn_cwd = self._turn_cwd if self._turn is turn else None
+                message.cwd = turn_cwd or self._session_cwd
+                yield self._append_entry(message, message.id, turn)
 
     def read_record(
         self, record: dict[str, Any], line_number: int, *, observed_at: float | None = None
@@ -497,10 +539,17 @@ class _RolloutParser:
             if turn_id is not None:
                 self._protocol_turns[turn_id] = self._turn
             self._turn_cwd = None
-        elif self._active_turn is None or self._matches_active_turn(turn_id):
-            self._turn = None
-            self._active_turn = None
-            self._turn_cwd = None
+        else:
+            if self._assistant_stream is not None:
+                ended_id = turn_id or (self._active_turn.protocol_id if self._active_turn else None)
+                if ended_id is not None:
+                    self._assistant_stream.finish_turn(
+                        ended_id, interrupted=event == "turn_aborted"
+                    )
+            if self._active_turn is None or self._matches_active_turn(turn_id):
+                self._turn = None
+                self._active_turn = None
+                self._turn_cwd = None
 
     def _matches_active_turn(self, turn_id: str | None) -> bool:
         """Associate legacy records without a turn ID with the current marked turn."""
@@ -544,7 +593,27 @@ class _RolloutParser:
             self._turn = None
         if isinstance(entry, ToolActivity):
             return self._start_tool(entry, call_id, position)
+        if entry.role == "assistant" and self._assistant_stream is not None:
+            return self._record_assistant(entry, payload, position)
         return self._append_entry(entry, position)
+
+    def _record_assistant(
+        self, entry: Message, payload: dict[str, Any], position: str
+    ) -> EntryChange | None:
+        """Use the same turn and item IDs as the live source when the rollout has them."""
+        assert self._assistant_stream is not None
+        metadata = payload.get("internal_chat_message_metadata_passthrough")
+        turn_id = _session_text(payload.get("turn_id"))
+        if turn_id is None and isinstance(metadata, dict):
+            turn_id = _session_text(metadata.get("turn_id"))
+        if turn_id is None and self._active_turn is not None:
+            turn_id = self._active_turn.protocol_id
+        item_id = _session_text(payload.get("id"))
+        turn = self._protocol_turns.get(turn_id) if turn_id is not None else None
+        if turn_id is None or item_id is None or turn is None:
+            return self._append_entry(entry, position)
+        message = self._assistant_stream.record(turn_id, item_id, entry)
+        return self._append_entry(message, position, turn) if message is not None else None
 
     def _apply_tool_output(self, call_id: object, output: object) -> EntryChange | None:
         """Keep model-visible output while preferring structured results in the preview."""

@@ -269,6 +269,8 @@
       outline-offset: 2px;
     }
     .message { overflow-wrap: anywhere; position: relative; }
+    [data-message-state] > .message { white-space: pre-wrap; }
+    .message-status { margin-inline-start: 0.375rem; font-weight: normal; }
     .message a:link { color: var(--link); }
     .message a:visited { color: var(--visited); }
     .file-reference {
@@ -577,7 +579,7 @@
     <header class="reader-header"><h1 id="transcript-title">{{ title }}</h1></header>
     <p id="history-notice" role="status"{% if not history_notice %} hidden{% endif %}>{{ history_notice or '' }}</p>
     {% set newest_first = saved_settings.get("order") == "newest" %}
-    <div id="transcript" data-order="{{ 'newest' if newest_first else 'oldest' }}"{% if updates_url %} data-updates-url="{{ updates_url }}" data-cursor="{{ cursor }}" data-revision="{{ revision }}"{% endif %}>
+    <div id="transcript" data-order="{{ 'newest' if newest_first else 'oldest' }}"{% if streaming %} data-streaming{% endif %}{% if updates_url %} data-updates-url="{{ updates_url }}" data-cursor="{{ cursor }}" data-revision="{{ revision }}"{% endif %}>
       {{ render_turns(turns, newest_first) }}
     </div>
   </main>

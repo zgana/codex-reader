@@ -44,12 +44,12 @@
   {% endif %}
 {% endmacro %}
 {% if entry is message %}
-<article class="{{ entry.role }}" id="{{ entry.id }}">
+<article class="{{ entry.role }}" id="{{ entry.id }}"{% if entry.state != "final" %} data-message-state="{{ entry.state }}"{% endif %}>
   <header class="message-header">
-    <h2 class="role">{{ "User" if entry.role == "user" else "Assistant" }}</h2>
+    <h2 class="role">{{ "User" if entry.role == "user" else "Assistant" }}{% if entry.state == "interrupted" %} <span class="message-status">Interrupted</span>{% endif %}</h2>
     <button type="button" class="copy-button message-copy" aria-label="Copy message" title="Copy message" data-copy-message="{{ entry.text | tojson | forceescape }}"><span aria-hidden="true">⧉</span></button>
   </header>
-  <div class="message">{{ entry.text | markdown(entry.cwd) }}</div>
+  <div class="message">{{ (entry.text | markdown(entry.cwd)) if entry.state == "final" else entry.text }}</div>
 </article>
 {% else %}
 <details class="tool-call" id="{{ entry.id }}">

@@ -15,6 +15,7 @@ class Message:
     role: Literal["user", "assistant"]
     text: str
     cwd: PurePath | None = None
+    state: Literal["final", "draft", "interrupted"] = "final"
 
 
 @dataclass

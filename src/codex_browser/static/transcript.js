@@ -375,6 +375,28 @@
     summary.hidden = count < 3;
   }
 
+  function patchAssistantMessage(current, incoming) {
+    const body = current.querySelector(".message");
+    const incomingBody = incoming.querySelector(".message");
+    const previous = body.firstChild;
+    const state = incoming.getAttribute("data-message-state");
+    if (!body.isEqualNode(incomingBody)) {
+      if (state === "draft" && current.dataset.messageState === "draft" &&
+          previous?.nodeType === Node.TEXT_NODE && incomingBody.textContent.startsWith(previous.data)) {
+        previous.appendData(incomingBody.textContent.slice(previous.data.length));
+      } else {
+        body.replaceChildren(...incomingBody.childNodes);
+      }
+    }
+    const label = current.querySelector(".role");
+    const incomingLabel = incoming.querySelector(".role");
+    if (!label.isEqualNode(incomingLabel)) label.replaceChildren(...incomingLabel.childNodes);
+    current.querySelector(".message-copy").dataset.copyMessage =
+      incoming.querySelector(".message-copy").dataset.copyMessage;
+    if (state === null) current.removeAttribute("data-message-state");
+    else current.setAttribute("data-message-state", state);
+  }
+
   function applyEntry({turn_id, entry_id, html}, newest) {
     fragment.innerHTML = html;
     const incoming = fragment.content.firstElementChild;
@@ -384,6 +406,8 @@
       document.getElementById("empty-transcript")?.remove();
     } else if (existing.matches(".tool-call") && incoming.matches(".tool-call")) {
       patchToolParts(existing, incoming);
+    } else if (existing.matches("article.assistant") && incoming.matches("article.assistant")) {
+      patchAssistantMessage(existing, incoming);
     }
   }
 
@@ -472,8 +496,13 @@
       updateTurnStatus("idle");
       updateStatus.hidden = false;
     } finally {
-      window.setTimeout(poll, 1000);
+      schedulePoll();
     }
+  }
+
+  function schedulePoll() {
+    const streaming = transcript.hasAttribute("data-streaming") && turnStatus.dataset.state === "active";
+    window.setTimeout(poll, streaming ? 250 : 1000);
   }
 
   jumpButton.addEventListener("click", jumpToLatest);
@@ -482,5 +511,5 @@
   transcript.addEventListener("toggle", updateJumpButton, true);
   updateJumpButton();
   updateReadingCursor();
-  window.setTimeout(poll, 1000);
+  schedulePoll();
 })();

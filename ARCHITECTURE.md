@@ -21,7 +21,7 @@ When the selected rollout has a `history_base`, replay the ancestor prefixes in 
 
 Each open transcript owns its read position and parsed state. The page and its update endpoint identify the transcript explicitly. A shared server reuses one reader and URL per logical thread in a Codex home, and one per explicitly opened file. A logical transcript checks the current rollout when the page opens and about every five seconds while a tab is polling. `--latest` follows the thread it selects at launch. A file transcript follows writes to the selected file.
 
-An explicit `--app-server-socket` adds one assistant event subscription for the initial logical thread of a foreground Reader process. The App Server client checks the loaded set before requesting a resume with `excludeTurns` and no configuration overrides, leaves server requests for the CLI, and attempts to unsubscribe at shutdown. Reconnection repeats the loaded check. File reads continue independently of the connection and still supply all browser history. [Codex App Server](https://learn.chatgpt.com/docs/app-server#unsubscribe-from-a-loaded-thread)
+An explicit `--app-server-socket` adds one assistant event subscription for the initial logical thread of a foreground Reader process. The App Server client checks the loaded set before requesting a resume with `excludeTurns` and no configuration overrides, leaves server requests for the CLI, and attempts to unsubscribe at shutdown. Reconnection repeats the loaded check. The rollout supplies history and remains usable while the socket reconnects. [Codex App Server](https://learn.chatgpt.com/docs/app-server#unsubscribe-from-a-loaded-thread)
 
 Resolve the conversation name using the thread ID in the rollout header and the launcher's local Codex metadata. Read the SQLite name for paginated threads and use the session index for older histories or unavailable database metadata. The browser heading and tab use the same name, with “Codex transcript” as the default. The open transcript shares title checks across tabs and checks about every five seconds while a tab is polling.
 
@@ -31,9 +31,11 @@ Build the thread list on request from the open transcript's Codex sessions direc
 
 Serve the conversation on first load. Then poll roughly once a second for changes since the last update. Append new entries and patch individual entries that have changed. Keep existing DOM nodes in place wherever possible so updates preserve reading position, expanded tool details, and text selection.
 
+For an attached active turn, poll about every 250 milliseconds. Wait for a reply's start snapshot or final item when the prefix is missing. Update the draft as plain text, then render the completed Markdown in the same article. Join App Server and rollout messages by the exact turn and item IDs. Turns still come from the rollout, so an assistant item waits to display until its turn is available. [App Server item deltas](https://learn.chatgpt.com/docs/app-server#item-deltas)
+
 The initial page and every poll report turn activity independently of transcript entries. A recorded start owns the indicator until a matching completion or abort, and a newer start takes precedence over events from an earlier turn. Use recorded timestamps or newly observed undated progress for the current turn. After two quiet minutes, or when an unfinished saved turn has no usable timestamps, show “Turn status unknown.” The fixed controls announce status changes and suppress the spinner if polling fails.
 
-When a logical thread switches rollouts, replay its current history and send a replacement transcript to tabs on the previous source revision. Use the rollout filename and physical record position to identify entries that survive the switch. Keep the tab's sort order and restore the visible message or fence at its prior vertical position when it survives. Follow the newest activity if the reader was already there or the reading anchor disappeared.
+When a logical thread switches rollouts, replay its current history and send a replacement transcript to tabs on the previous source revision. Identify surviving entries by rollout filename and physical record position, or by turn and item IDs for attached assistant messages. Keep the tab's sort order and restore the visible message or fence at its prior vertical position when it survives. Follow the newest activity if the reader was already there or the reading anchor disappeared.
 
 A newly opened transcript starts at the top. Sort turns, messages, and tool calls in the selected order. Follow new activity at the bottom in oldest-first order and the top in newest-first order. When the reader is elsewhere, preserve their place. Jump to latest goes to the newest activity and resumes following. Keep tool activity available in expandable sections.
 
@@ -90,7 +92,7 @@ The first background launch starts a detached server for the local user. Later l
 ## Decisions to revisit
 
 - Revisit the thread picker's placement and directory organization after using it across projects.
-- Revisit polling if updates feel slow in use. Server-sent events can deliver changes sooner after a rollout write. If we need token-level deltas or support for another Codex storage backend, evaluate App Server as a transcript source. These decisions affect different layers and can be made independently. [Codex App Server item deltas](https://learn.chatgpt.com/docs/app-server#item-deltas)
+- Revisit polling if updates feel slow in use. Server-sent events can deliver changes sooner after a rollout write or App Server event. Evaluate App Server history separately if Reader needs to support another Codex storage backend.
 
 ## Prior art
 

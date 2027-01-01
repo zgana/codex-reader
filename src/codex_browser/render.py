@@ -110,6 +110,7 @@ def render_transcript(
     settings_notice: str | None = None,
     history_notice: str | None = None,
     turn_status: TurnStatus = "idle",
+    streaming: bool = False,
     settings_url: str | None = None,
     threads_url: str | None = None,
 ) -> str:
@@ -125,6 +126,7 @@ def render_transcript(
         settings_notice=settings_notice,
         history_notice=history_notice,
         turn_status=turn_status,
+        streaming=streaming,
         settings_url=settings_url,
         threads_url=threads_url,
     )

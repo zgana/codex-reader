@@ -4,7 +4,7 @@ import asyncio
 import logging
 import sqlite3
 from collections.abc import AsyncIterator, Awaitable, Callable
-from contextlib import asynccontextmanager
+from contextlib import asynccontextmanager, suppress
 from pathlib import Path
 from socket import socket
 from threading import Lock
@@ -18,7 +18,7 @@ from fastapi import FastAPI, HTTPException, Query, Request
 from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse, Response
 from fastapi.staticfiles import StaticFiles
 
-from .app_server import AssistantEvent, observe_app_server
+from .app_server import AppServerEvent, AssistantEvent, observe_app_server
 from .discovery import find_thread_rollout
 from .render import DEFAULT_TRANSCRIPT_TITLE, render_entry, render_transcript, render_turns
 from .rollout import RolloutReader
@@ -51,13 +51,16 @@ class ReaderServer(uvicorn.Server):
 class _OpenTranscript:
     """Share the reader and source checks across tabs viewing the same history."""
 
-    def __init__(self, path: Path, thread_names: ThreadNames, thread_id: str | None) -> None:
-        self.reader = RolloutReader(path)
+    def __init__(
+        self, path: Path, thread_names: ThreadNames, thread_id: str | None, *, streaming: bool
+    ) -> None:
+        self.reader = RolloutReader(path, streaming=streaming)
         self.reader.read_appended(saved=thread_id is None)
         self.lock = Lock()
         self.thread_names = thread_names
         self.sessions = thread_names.sessions
         self.revision = 0
+        self.streaming = streaming
         self._path = path
         self._thread_id = thread_id
         self._next_source_check = monotonic() + _SOURCE_CHECK_INTERVAL
@@ -77,7 +80,7 @@ class _OpenTranscript:
                 # A continuation can temporarily leave the current path unresolved.
                 path = self._path
             if path != self._path:
-                reader = RolloutReader(path)
+                reader = RolloutReader(path, streaming=self.streaming)
                 reader.read_appended()
                 if reader.thread_id == self._thread_id:
                     self.reader = reader
@@ -85,6 +88,14 @@ class _OpenTranscript:
                     self.revision += 1
                     return
         self.reader.read_appended()
+
+    def observe_assistant(self, event: AppServerEvent) -> None:
+        """Load available turn history before placing a live reply in that turn."""
+        with self.lock:
+            if isinstance(event, AssistantEvent) and event.kind != "delta":
+                with suppress(OSError, ValueError):
+                    self.refresh(check_source=event.kind == "started")
+            self.reader.observe_assistant(event)
 
     def current_title(self) -> str:
         """Check for a title change at most once per interval across open tabs."""
@@ -110,6 +121,7 @@ class TranscriptRegistry:
         *,
         thread_names: ThreadNames | None = None,
         thread_id: str | None = None,
+        streaming: bool = False,
     ) -> str:
         """Open a rollout and return its ID for page and update URLs.
 
@@ -125,7 +137,7 @@ class TranscriptRegistry:
         if existing_id is not None:
             return existing_id
 
-        transcript = _OpenTranscript(path, names, thread_id)
+        transcript = _OpenTranscript(path, names, thread_id, streaming=streaming)
         with self._lock:
             transcript_id = self._ids_by_source.setdefault(source, uuid4().hex)
             self._transcripts.setdefault(transcript_id, transcript)
@@ -171,7 +183,9 @@ def create_app(
     registry = transcripts if transcripts is not None else TranscriptRegistry()
     settings = SettingsStore(settings_path or state_directory() / "settings.sqlite3")
     selected_id = (
-        registry.open_rollout(rollout_path, thread_id=thread_id)
+        registry.open_rollout(
+            rollout_path, thread_id=thread_id, streaming=app_server_socket is not None
+        )
         if rollout_path is not None
         else None
     )
@@ -180,13 +194,21 @@ def create_app(
 
     @asynccontextmanager
     async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
-        assert app_server_socket is not None and thread_id is not None
+        assert app_server_socket is not None and thread_id is not None and selected_id is not None
+        transcript = registry.get(selected_id)
+        assert transcript is not None
+
+        async def on_event(event: AppServerEvent) -> None:
+            await asyncio.to_thread(transcript.observe_assistant, event)
+            if isinstance(event, AssistantEvent):
+                _report_assistant_event(event)
+
         async with asyncio.TaskGroup() as group:
             attachment = group.create_task(
                 observe_app_server(
                     app_server_socket,
                     thread_id,
-                    on_event=_report_assistant_event,
+                    on_event=on_event,
                     on_status=_LOGGER.info,
                 )
             )
@@ -222,6 +244,7 @@ def create_app(
                 settings_notice=settings_notice,
                 history_notice=reader.history_notice,
                 turn_status=reader.turn_status,
+                streaming=transcript.streaming,
                 settings_url=app.url_path_for("save_settings"),
                 threads_url=app.url_path_for("thread_list", transcript_id=transcript_id),
             )

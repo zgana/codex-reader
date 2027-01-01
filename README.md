@@ -39,7 +39,7 @@ codex-reader --file /path/to/rollout.jsonl
 
 These commands run in the foreground by default. Keep the terminal open while you read and press Ctrl-C to stop it. Add `--background` to use the shared server or `--no-open` to open the printed URL yourself.
 
-### Try an App Server attachment
+### Stream assistant replies from a shared App Server
 
 To observe a CLI thread already loaded on a shared Codex App Server, run Reader in a separate terminal. Supply the same Unix socket the CLI is using and keep the same `CODEX_HOME` so Reader can find the rollout.
 
@@ -47,11 +47,11 @@ To observe a CLI thread already loaded on a shared Codex App Server, run Reader 
 codex-reader --thread THREAD_ID --app-server-socket /path/to/app-server.sock
 ```
 
-For a managed daemon in the default Codex home, use `~/.codex/app-server-control/app-server-control.sock`. A CLI started with `--no-daemon` has no shared endpoint for its thread. This foreground prototype reports connection and completed assistant items in the terminal. The browser reads the rollout, including while attachment is unavailable or reconnecting. Continue entering prompts and handling approvals in the original CLI. Ctrl-C in Reader releases its subscription.
+For a managed daemon in the default Codex home, use `~/.codex/app-server-control/app-server-control.sock`. A CLI started with `--no-daemon` has no shared endpoint for its thread. The browser grows each reply as plain text and renders Markdown when the complete item arrives. Reader keeps following the rollout while the socket reconnects. Continue entering prompts and handling approvals in the original CLI. Ctrl-C in Reader releases its subscription.
 
 Reader checks whether the thread is loaded before it requests a subscription. Codex can unload the thread between that check and `thread/resume`, which can reopen it and initialize its configured services. A subscription can also keep a thread loaded after the original CLI leaves. [Codex App Server](https://learn.chatgpt.com/docs/app-server#start-or-resume-a-thread)
 
-In the Codex CLI 0.180.0 fixture, joining and reconnecting mid-message returned the accumulated text in an `item/started` snapshot. New deltas followed, and `item/completed` supplied the authoritative full reply. [Item lifecycle and deltas](https://learn.chatgpt.com/docs/app-server#item-deltas)
+In the Codex CLI 0.180.0 fixture, joining and reconnecting mid-message returned the accumulated text in an `item/started` snapshot. If the prefix is missing, Reader waits for a snapshot or the completed item before showing more text. A visible draft stays marked Interrupted if its turn aborts. [Item lifecycle and deltas](https://learn.chatgpt.com/docs/app-server#item-deltas)
 
 ## Browse local threads
 

@@ -2,7 +2,7 @@
 
 import asyncio
 import json
-from collections.abc import Callable
+from collections.abc import Awaitable, Callable
 from contextlib import suppress
 from dataclasses import dataclass
 from importlib.metadata import version
@@ -26,6 +26,18 @@ class AssistantEvent:
     text: str
 
 
+@dataclass(frozen=True)
+class TurnEnded:
+    """Close a turn's activity and identify an unfinished reply as interrupted."""
+
+    turn_id: str
+    interrupted: bool
+
+
+# None indicates a transport break that invalidates the prefix for unfinished items.
+type AppServerEvent = AssistantEvent | TurnEnded | None
+
+
 class _AttachmentError(ValueError):
     """Explain why the selected App Server could not serve this attachment."""
 
@@ -34,7 +46,7 @@ async def observe_app_server(
     socket_path: Path,
     thread_id: str,
     *,
-    on_event: Callable[[AssistantEvent], None],
+    on_event: Callable[[AppServerEvent], Awaitable[None]],
     on_status: Callable[[str], None],
 ) -> None:
     """Follow a loaded thread until cancelled, retrying independently of file reads."""
@@ -57,6 +69,7 @@ async def observe_app_server(
             ) as connection:
                 await _Attachment(connection, thread_id, on_event).follow(report)
         except (OSError, WebSocketException, _AttachmentError) as error:
+            await on_event(None)
             detail = str(error).splitlines()
             reason = detail[0] if detail else "connection timed out"
             report(
@@ -72,7 +85,7 @@ class _Attachment:
         self,
         connection: ClientConnection,
         thread_id: str,
-        on_event: Callable[[AssistantEvent], None],
+        on_event: Callable[[AppServerEvent], Awaitable[None]],
     ) -> None:
         self._connection = connection
         self._thread_id = thread_id
@@ -103,7 +116,7 @@ class _Attachment:
                 raise _AttachmentError("App Server returned a different thread on resume")
             report("Attached to the loaded Codex thread.")
             while True:
-                self._dispatch(await self._receive())
+                await self._dispatch(await self._receive())
         finally:
             # Even a timed-out resume might have subscribed before its reply arrived.
             with suppress(OSError, WebSocketException, _AttachmentError):
@@ -139,7 +152,7 @@ class _Attachment:
             while True:
                 message = await self._receive()
                 if "method" in message or message.get("id") != request_id:
-                    self._dispatch(message)
+                    await self._dispatch(message)
                     continue
                 result = message.get("result")
                 if not isinstance(result, dict) or "error" in message:
@@ -159,8 +172,8 @@ class _Attachment:
             raise _AttachmentError("App Server sent an invalid message")
         return message
 
-    def _dispatch(self, message: dict[str, Any]) -> None:
-        """Forward this thread's assistant notifications and leave requests to the CLI."""
+    async def _dispatch(self, message: dict[str, Any]) -> None:
+        """Forward assistant and turn lifecycle notifications for the selected thread."""
         params = message.get("params")
         if (
             "id" in message
@@ -171,17 +184,24 @@ class _Attachment:
         method = message.get("method")
         if method == "thread/closed":
             raise _AttachmentError("the selected thread closed")
+        if method == "turn/completed":
+            turn = params.get("turn")
+            if isinstance(turn, dict) and isinstance(turn_id := turn.get("id"), str):
+                await self._on_event(
+                    TurnEnded(turn_id, turn.get("status") in ("interrupted", "failed"))
+                )
+            return
         turn_id = params.get("turnId")
         if not isinstance(turn_id, str):
             return
         if method == "item/agentMessage/delta":
             item_id, delta = params.get("itemId"), params.get("delta")
             if isinstance(item_id, str) and isinstance(delta, str):
-                self._on_event(AssistantEvent("delta", turn_id, item_id, delta))
+                await self._on_event(AssistantEvent("delta", turn_id, item_id, delta))
         elif method in ("item/started", "item/completed"):
             item = params.get("item")
             if isinstance(item, dict) and item.get("type") == "agentMessage":
                 item_id, text = item.get("id"), item.get("text")
                 if isinstance(item_id, str) and isinstance(text, str):
                     kind = "started" if method == "item/started" else "completed"
-                    self._on_event(AssistantEvent(kind, turn_id, item_id, text))
+                    await self._on_event(AssistantEvent(kind, turn_id, item_id, text))
